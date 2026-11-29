@@ -4,6 +4,7 @@ import {
   replayStoredOperation,
   socialMessagePath,
 } from '../supabase/functions/_shared/send-operations';
+import { findWhatsAppPhoneNumber } from '../supabase/functions/_shared/whatsapp';
 
 describe('Meta comment webhook filtering', () => {
   it('accepts only actual, non-removed feed comments', () => {
@@ -48,6 +49,18 @@ describe('send operation replay', () => {
       expect(socialMessagePath('instagram', 'comment', 'ig-user-1', 'page-1', 'comment-1')).toBe(
         'comment-1/replies',
       );
+    });
+  });
+
+  describe('WhatsApp business account verification', () => {
+    it('accepts only a phone listed by the requested WABA', () => {
+      const phones = [
+        { id: 'phone-1', verified_name: 'OmniConnect Test' },
+        { id: 'phone-2', verified_name: 'Other number' },
+      ];
+      expect(findWhatsAppPhoneNumber(phones, 'phone-1')).toEqual(phones[0]);
+      expect(findWhatsAppPhoneNumber(phones, 'not-listed')).toBeNull();
+      expect(() => findWhatsAppPhoneNumber({}, 'phone-1')).toThrow('invalid WhatsApp phone list');
     });
   });
 

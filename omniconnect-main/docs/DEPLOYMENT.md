@@ -12,7 +12,7 @@ When changing dependencies, run `npm install` and commit both `package.json` and
 
 1. In Cloudflare, create or connect a Pages project using Git integration. Select `main` as the production branch after the Supabase migration PR passes checks and is merged.
 2. Set the repository root as the root directory, build command `npm run build`, and output directory `dist`. Use Node 22 (`NODE_VERSION=22`).
-3. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` from `.env.example` in the production and preview build environments. These are public configuration; never add service-role or provider secrets to Vite variables.
+3. Set `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_META_APP_ID`, `VITE_META_GRAPH_VERSION` and `VITE_META_WHATSAPP_CONFIG_ID` from `.env.example` in the production and preview build environments. These are public configuration; never add service-role or provider secrets to Vite variables.
 4. Cloudflare builds pushes to the configured branch. GitHub checks and Cloudflare builds are separate: require the GitHub `verify` check before merging. Only enable production traffic after backend and live integration checks pass.
 5. Record the actual HTTPS Pages/custom domain. No domain is assumed to exist. Set Supabase Auth Site URL/redirect allowlist and the Edge Function `APP_URL`/`APP_ORIGIN` to this domain. `APP_ORIGIN` must contain only scheme and host, without a trailing slash. Use a separately configured backend for previews needing different origins.
 6. Check Cloudflare deployment logs and open the deployed app on mobile and desktop. Hash routing supports direct navigation on static hosting.

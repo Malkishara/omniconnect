@@ -20,6 +20,7 @@ import {
 } from '../_shared/core.ts';
 import { validateMedia } from '../_shared/media.ts';
 import { replayStoredOperation, socialMessagePath } from '../_shared/send-operations.ts';
+import { findWhatsAppPhoneNumber } from '../_shared/whatsapp.ts';
 type MetaPage = {
   id: string;
   name: string;
@@ -35,6 +36,41 @@ async function authorizedPages(accessToken: string, platform: 'facebook' | 'inst
     (page) => platform !== 'instagram' || !!page.instagram_business_account,
   );
 }
+function validMetaId(value: unknown): value is string {
+  return typeof value === 'string' && /^\d{1,32}$/.test(value);
+}
+async function verifyWhatsAppPhone(
+  wabaId: string,
+  phoneNumberId: string,
+  accessToken: string,
+) {
+  const result = await provider(
+    graph(`${wabaId}/phone_numbers?fields=id,verified_name,display_phone_number&limit=100`),
+    accessToken,
+  );
+  const phone = findWhatsAppPhoneNumber(result.data, phoneNumberId);
+  if (!phone) throw new Error('The selected phone number does not belong to this WhatsApp Business Account.');
+  return phone;
+}
+async function subscribeWhatsApp(wabaId: string, accessToken: string) {
+  await provider(graph(`${wabaId}/subscribed_apps`), accessToken, {
+    method: 'POST',
+    body: '{}',
+  });
+}
+async function exchangeWhatsAppSignupCode(code: string) {
+  const url = new URL(graph('oauth/access_token'));
+  url.search = new URLSearchParams({
+    client_id: env('META_APP_ID'),
+    client_secret: env('META_APP_SECRET'),
+    code,
+  }).toString();
+  const response = await fetch(url),
+    result = await response.json();
+  if (!response.ok || typeof result.access_token !== 'string')
+    throw new Error('Meta could not exchange the WhatsApp signup code.');
+  return result.access_token as string;
+}
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('', { headers: cors });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
@@ -45,22 +81,42 @@ Deno.serve(async (req) => {
     const m = await member(req, wid);
     const action = p.action;
     if (
-      ['startOAuth', 'disconnectAccount', 'listPendingPages', 'confirmPages'].includes(action) &&
+      [
+        'startOAuth',
+        'startWhatsAppSignup',
+        'completeWhatsAppSignup',
+        'connectWhatsAppTestNumber',
+        'disconnectAccount',
+        'listPendingPages',
+        'confirmPages',
+      ].includes(action) &&
       m.role !== 'admin'
     )
       throw new Error('Administrator access required');
+    if (action === 'startWhatsAppSignup') {
+      const state = crypto.randomUUID() + crypto.randomUUID();
+      checked(
+        await db.from('oauth_states').insert({
+          id: await digest(state),
+          workspace_id: wid,
+          user_id: m.user_id,
+          platform: 'whatsapp',
+          verifier: crypto.randomUUID() + crypto.randomUUID(),
+          expires_at: new Date(Date.now() + 600000).toISOString(),
+        }),
+      );
+      return json({ state });
+    }
     if (action === 'startOAuth') {
       const platform = p.platform;
-      if (!['facebook', 'instagram', 'whatsapp'].includes(platform))
+      if (!['facebook', 'instagram'].includes(platform))
         throw new Error('Unsupported platform');
       const state = crypto.randomUUID() + crypto.randomUUID(),
         verifier = crypto.randomUUID() + crypto.randomUUID();
       const url = new URL(`https://www.facebook.com/${env('META_GRAPH_VERSION')}/dialog/oauth`);
       url.search = new URLSearchParams({
         client_id: env('META_APP_ID'),
-        config_id: env(
-          platform === 'whatsapp' ? 'META_WHATSAPP_CONFIG_ID' : 'META_LOGIN_CONFIG_ID',
-        ),
+        config_id: env('META_LOGIN_CONFIG_ID'),
         redirect_uri: callbackUrl(),
         response_type: 'code',
         state,
@@ -78,6 +134,71 @@ Deno.serve(async (req) => {
           }),
       );
       return json({ url: url.href });
+    }
+    if (action === 'completeWhatsAppSignup') {
+      if (
+        typeof p.state !== 'string' ||
+        !/^[0-9a-f-]{72}$/i.test(p.state) ||
+        typeof p.code !== 'string' ||
+        !p.code.length ||
+        p.code.length > 4096 ||
+        !validMetaId(p.phone_number_id) ||
+        !validMetaId(p.waba_id)
+      )
+        throw new Error('Invalid WhatsApp signup response');
+      const state = checked(
+        await db
+          .from('oauth_states')
+          .delete()
+          .eq('id', await digest(p.state))
+          .eq('workspace_id', wid)
+          .eq('user_id', m.user_id)
+          .eq('platform', 'whatsapp')
+          .gt('expires_at', new Date().toISOString())
+          .select('id')
+          .maybeSingle(),
+      );
+      if (!state) throw new Error('WhatsApp signup state expired or was already used. Start again.');
+      const accessToken = await exchangeWhatsAppSignupCode(p.code);
+      const phone = await verifyWhatsAppPhone(p.waba_id, p.phone_number_id, accessToken);
+      await subscribeWhatsApp(p.waba_id, accessToken);
+      const accountId = await saveAccount(
+        wid,
+        'whatsapp',
+        phone.id,
+        phone.verified_name || phone.display_phone_number || 'WhatsApp Business',
+        { access_token: accessToken, waba_id: p.waba_id },
+      );
+      return json({ status: 'connected', accountId });
+    }
+    if (action === 'connectWhatsAppTestNumber') {
+      const accessToken = env('WHATSAPP_TEST_TOKEN'),
+        phoneNumberId = env('WHATSAPP_TEST_PHONE_NUMBER_ID'),
+        wabaId = env('WHATSAPP_TEST_WABA_ID');
+      if (!validMetaId(phoneNumberId) || !validMetaId(wabaId))
+        throw new Error('WhatsApp sandbox test number configuration is invalid.');
+      const phone = await verifyWhatsAppPhone(wabaId, phoneNumberId, accessToken);
+      const existing = checked(
+        await db
+          .from('connected_accounts')
+          .select('workspace_id')
+          .eq('platform', 'whatsapp')
+          .eq('external_id', phoneNumberId)
+          .neq('workspace_id', wid)
+          .limit(1)
+          .maybeSingle(),
+      );
+      if (existing)
+        throw new Error('This WhatsApp test number is already connected to another workspace.');
+      await subscribeWhatsApp(wabaId, accessToken);
+      const accountId = await saveAccount(
+        wid,
+        'whatsapp',
+        phone.id,
+        phone.verified_name || phone.display_phone_number || 'Meta Sandbox Test Number',
+        { access_token: accessToken, waba_id: wabaId },
+      );
+      return json({ status: 'connected', accountId });
     }
     if (action === 'listPendingPages' || action === 'confirmPages') {
       if (typeof p.pendingId !== 'string' || !/^[0-9a-f-]{36}$/i.test(p.pendingId))

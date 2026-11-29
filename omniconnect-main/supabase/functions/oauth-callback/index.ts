@@ -2,12 +2,10 @@ import {
   db,
   env,
   checked,
-  saveAccount,
   savePendingConnection,
   digest,
   callbackUrl,
   graph,
-  provider,
 } from '../_shared/core.ts';
 
 function redirectToAccounts(query: Record<string, string>) {
@@ -68,6 +66,8 @@ Deno.serve(async (req) => {
         .maybeSingle(),
     );
     if (!pending) throw new Error('Authorization expired. Start again.');
+    if (pending.platform !== 'facebook' && pending.platform !== 'instagram')
+      throw new Error('Unsupported channel authorization.');
     const m = checked(
       await db
         .from('workspace_members')
@@ -79,52 +79,14 @@ Deno.serve(async (req) => {
     if (m?.role !== 'admin') throw new Error('Administrator access required');
 
     const accessToken = await exchangeCode(code);
-    if (pending.platform === 'facebook' || pending.platform === 'instagram') {
-      const longLivedToken = await exchangeLongLivedToken(accessToken),
-        pendingId = await savePendingConnection(
-          pending.workspace_id,
-          pending.user_id,
-          pending.platform,
-          longLivedToken,
-        );
-      return redirectToAccounts({ pending: pendingId });
-    }
-
-    const businesses = await provider(graph('me/businesses?fields=id&limit=100'), accessToken);
-    let connected = 0;
-    for (const business of businesses.data || []) {
-      const accounts = await provider(
-        graph(`${business.id}/owned_whatsapp_business_accounts?fields=id,name&limit=100`),
-        accessToken,
+    const longLivedToken = await exchangeLongLivedToken(accessToken),
+      pendingId = await savePendingConnection(
+        pending.workspace_id,
+        pending.user_id,
+        pending.platform,
+        longLivedToken,
       );
-      for (const account of accounts.data || []) {
-        const phones = await provider(
-          graph(
-            `${account.id}/phone_numbers?fields=id,verified_name,display_phone_number&limit=100`,
-          ),
-          accessToken,
-        );
-        for (const phone of phones.data || []) {
-          await provider(graph(account.id + '/subscribed_apps'), accessToken, {
-            method: 'POST',
-            body: '{}',
-          });
-          await saveAccount(
-            pending.workspace_id,
-            'whatsapp',
-            phone.id,
-            phone.verified_name || phone.display_phone_number,
-            { access_token: accessToken, waba_id: account.id },
-          );
-          connected++;
-        }
-      }
-    }
-    if (!connected)
-      throw new Error(
-        'No eligible WhatsApp assets were authorized. Check business ownership and requested permissions.',
-      );
-    return redirectToAccounts({ connected: '1' });
+    return redirectToAccounts({ pending: pendingId });
   } catch {
     try {
       return redirectToAccounts({ oauth: 'error' });
