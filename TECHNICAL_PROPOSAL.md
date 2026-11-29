@@ -1,6 +1,6 @@
 # OmniConnect: Technical Proposal
 
-**Status key:** **Built** = in the code. **Planned** = not yet built. Automated checks pass (build, 36 tests, Edge Function type check). Database migrations and Edge Functions have been deployed. **Meta login, messaging and webhooks have not been verified end to end** unless the README says otherwise.
+**Status key:** **Built** = in the code. **Planned** = not yet built. Automated checks pass (build, 40 tests, Edge Function type check). Database migrations and Edge Functions have been deployed. **Meta login, messaging and webhooks have not been verified end to end** unless the README says otherwise.
 
 **Scope note:** this prototype builds on a provided OmniConnect codebase, which was reduced to Meta channels, given a normalized schema and hardened.
 
@@ -13,6 +13,7 @@ flowchart LR
   W -->|user JWT, reads under RLS| DB[(Postgres)]
   W -->|RPC app_action| DB
   W -->|user JWT| S[Edge Function: social]
+  W -->|Embedded Signup, JavaScript SDK| M
   M[Meta Graph and WhatsApp Cloud API]
   S -->|encrypted token decrypted in memory| M
   M -->|authorization redirect| O[Edge Function: oauth-callback]
@@ -87,40 +88,46 @@ Comment replies use `/{comment-id}/replies`. Direct messages use `/{page-id}/mes
 
 ### 2.3 WhatsApp onboarding
 
-**Built:** a redirect-based Business Login using `META_WHATSAPP_CONFIG_ID`, followed by server-side discovery of businesses, WhatsApp Business Accounts and phone numbers, webhook subscription and encrypted storage.
-
-**Not built:** the required JavaScript SDK Embedded Signup and the sandbox test-number fallback. Also, this path saves every discovered number without a confirmation step or the same-user check used for Pages. These are the first items to complete:
+**Built, not yet tested against Meta:** Embedded Signup through the Facebook JavaScript SDK, and a clearly labelled **Meta Sandbox Test Number** option.
 
 ```mermaid
 sequenceDiagram
   actor Admin
   participant App
   participant SDK as Facebook JS SDK
-  participant S as Edge Function
+  participant S as social
   participant Meta
   participant DB
-  App->>S: request single-use state
-  Admin->>SDK: FB.login(config_id, response_type code)
+  App->>S: startWhatsAppSignup with user JWT
+  S->>DB: store hashed state, user, workspace, 10 min expiry
+  S-->>App: state
+  Admin->>App: Connect with WhatsApp
+  App->>SDK: FB.login(config_id, response_type code)
   SDK-->>App: WA_EMBEDDED_SIGNUP waba_id, phone_number_id
   SDK-->>App: short-lived code
-  App->>S: code, ids, state with user JWT
+  App->>S: completeWhatsAppSignup code, ids, state
+  S->>DB: delete matching unexpired state (single use)
   S->>Meta: exchange code immediately
   S->>Meta: verify phone number belongs to WABA
-  S->>Meta: subscribe app to WABA, register number
+  S->>Meta: subscribe app to WABA
   S->>DB: encrypted token and account
-  alt cancel, expired code or validation failure
+  alt cancel, error, expired state or failed validation
     S-->>App: clear error, nothing marked connected
     App->>Admin: restart signup
   end
 ```
 
-If eligibility blocks live onboarding, a clearly labelled **Meta Sandbox Test Number** option will validate server-held test credentials against Graph API. No simulated dialogs or messages.
+The browser accepts signup messages only from HTTPS `facebook.com` origins. Only administrators can start or complete signup.
+
+**Sandbox option:** test credentials stay in function secrets. The server checks the number against Graph API, refuses it if another workspace holds it, subscribes the app and stores the token encrypted. No dialogs or messages are simulated.
+
+**Known gaps:** there is no phone number registration step, which new numbers need before messaging. If the popup closes without Meta sending a cancel event, the page must be reloaded. Any workspace administrator can claim the sandbox number first; production should limit it to approved workspaces.
 
 ### 2.4 Token lifecycle and failure recovery
 
 | Stage | Behaviour |
 |---|---|
-| OAuth state | Random, stored hashed, expires in 10 minutes, deleted on use or cancel |
+| OAuth state | Random, stored hashed, expires in 10 minutes, single use; a cancelled redirect flow deletes it |
 | User token | Exchanged for long-lived token; held encrypted for at most 10 minutes |
 | Page token | Encrypted with AES-256-GCM; can still be revoked by Meta, password change or role removal |
 | Cancel or denial | Redirect with a message; no account created |
@@ -229,7 +236,7 @@ Target: React 19, Firebase Auth, Firestore, Cloud Functions v2 (Node 22), Secret
 
 | Month | Work | Exit criteria |
 |---|---|---|
-| 1 | Close prototype gaps (Embedded Signup, sync, reconciliation), start App Review, set up environments, data model, Auth, Rules, CI | Cross-tenant tests pass in emulators |
+| 1 | Close prototype gaps (live Meta testing, number registration, sync, reconciliation), start App Review, set up environments, data model, Auth, Rules, CI | Cross-tenant tests pass in emulators |
 | 2 | Port OAuth, webhooks, send logic and media; queues, monitoring; backfill scripts | Contract, replay and timeout tests pass in staging |
 | 3 | Backfill, reconcile counts, shadow-process webhooks without sending, move tenants in stages | No missing or duplicate messages; rollback rehearsed |
 
