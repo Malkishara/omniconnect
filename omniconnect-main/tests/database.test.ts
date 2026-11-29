@@ -152,6 +152,7 @@ it('creates only the normalized application tables and enables RLS on each', asy
     'notes',
     'notifications',
     'oauth_states',
+    'pending_connections',
     'saved_replies',
     'send_operations',
     'webhook_events',
@@ -226,10 +227,28 @@ it('makes analysts read-only and restricts audit logs to admins', async () => {
 });
 
 it('does not grant client roles access to encrypted channel credentials', async () => {
-  for (const table of ['channel_credentials', 'oauth_states', 'send_operations', 'webhook_events']) {
+  for (const table of [
+    'channel_credentials',
+    'oauth_states',
+    'pending_connections',
+    'send_operations',
+    'webhook_events',
+  ]) {
     await expect(asUser(owner, `select * from ${table}`)).rejects.toThrow();
     await expect(asAnon(`select * from ${table}`)).rejects.toThrow();
   }
+});
+
+it('expires pending authorizations after ten minutes', async () => {
+  const pending = (await db.query(
+    `insert into public.pending_connections(workspace_id,user_id,platform,encrypted_tokens)
+     values($1,$2,'facebook','{"access_token":{"iv":"iv","ciphertext":"cipher"}}')
+     returning created_at,expires_at`,
+    [wid, owner],
+  )).rows[0] as { created_at: string; expires_at: string };
+  expect(new Date(pending.expires_at).getTime() - new Date(pending.created_at).getTime()).toBe(
+    10 * 60 * 1000,
+  );
 });
 
 it('rejects duplicate account message IDs and deduplicates ingest with one notification', async () => {

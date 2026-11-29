@@ -22,7 +22,7 @@ Build settings: https://developers.cloudflare.com/pages/configuration/build-conf
 
 ## Supabase backend
 
-1. Apply the migration in `supabase/migrations/` to the new, empty Supabase project. This schema is intended for a fresh project; do not apply it over an existing app schema.
+1. Apply unapplied migrations in `supabase/migrations/` in order. The normalized schema migration is already deployed; apply the pending-connections follow-up migration to existing installations rather than replaying the schema migration.
 2. Deploy `social`, `oauth-callback`, and `meta-webhook`. `verify_jwt=false` is intentional: `social` independently validates the bearer session with `auth.getUser` and workspace membership; callbacks verify single-use OAuth state; webhooks verify the raw-body HMAC. Never remove these checks.
 3. Configure secrets listed in `supabase/.env.example`, replacing placeholder URLs. Generate `TOKEN_ENCRYPTION_KEY` as 32 random bytes encoded in base64 or 64 hexadecimal characters. Supabase supplies its internal URL and service role key. Privileged keys belong only on the server.
 4. Enable email/password authentication and production SMTP.

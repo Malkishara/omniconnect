@@ -16,8 +16,25 @@ import {
   digest,
   canAccess,
   callbackUrl,
+  loadPendingConnection,
 } from '../_shared/core.ts';
 import { validateMedia } from '../_shared/media.ts';
+import { replayStoredOperation, socialMessagePath } from '../_shared/send-operations.ts';
+type MetaPage = {
+  id: string;
+  name: string;
+  access_token?: string;
+  instagram_business_account?: { id: string; username?: string };
+};
+async function authorizedPages(accessToken: string, platform: 'facebook' | 'instagram') {
+  const result = await provider(
+    graph('me/accounts?fields=id,name,access_token,instagram_business_account{id,username}&limit=100'),
+    accessToken,
+  );
+  return ((result.data || []) as MetaPage[]).filter(
+    (page) => platform !== 'instagram' || !!page.instagram_business_account,
+  );
+}
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('', { headers: cors });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
@@ -27,7 +44,10 @@ Deno.serve(async (req) => {
     if (typeof wid !== 'string') throw new Error('Select a workspace');
     const m = await member(req, wid);
     const action = p.action;
-    if (['startOAuth', 'disconnectAccount'].includes(action) && m.role !== 'admin')
+    if (
+      ['startOAuth', 'disconnectAccount', 'listPendingPages', 'confirmPages'].includes(action) &&
+      m.role !== 'admin'
+    )
       throw new Error('Administrator access required');
     if (action === 'startOAuth') {
       const platform = p.platform;
@@ -59,6 +79,62 @@ Deno.serve(async (req) => {
       );
       return json({ url: url.href });
     }
+    if (action === 'listPendingPages' || action === 'confirmPages') {
+      if (typeof p.pendingId !== 'string' || !/^[0-9a-f-]{36}$/i.test(p.pendingId))
+        throw new Error('Invalid pending authorization');
+      const pending = await loadPendingConnection(wid, m.user_id, p.pendingId),
+        pages = await authorizedPages(pending.accessToken, pending.platform);
+      if (action === 'listPendingPages')
+        return json({
+          pages: pages.map((page) => ({
+            id: page.id,
+            name: page.name,
+            instagramUsername: page.instagram_business_account?.username || null,
+          })),
+        });
+
+      if (
+        !Array.isArray(p.pageIds) ||
+        !p.pageIds.length ||
+        p.pageIds.length > 100 ||
+        !p.pageIds.every((id: unknown) => typeof id === 'string') ||
+        new Set(p.pageIds).size !== p.pageIds.length
+      )
+        throw new Error('Select one or more valid Pages');
+      const available = new Map(pages.map((page) => [page.id, page])),
+        selected = p.pageIds.map((id: string) => available.get(id));
+      if (selected.some((page: MetaPage | undefined) => !page))
+        throw new Error('One or more selected Pages are no longer authorized');
+      for (const page of selected as MetaPage[]) {
+        if (!page.access_token) throw new Error('Meta did not return a Page authorization token');
+        await provider(graph(page.id + '/subscribed_apps'), page.access_token, {
+          method: 'POST',
+          body: JSON.stringify({
+            subscribed_fields: 'messages,messaging_postbacks,feed',
+          }),
+        });
+        if (pending.platform === 'instagram' && !page.instagram_business_account)
+          throw new Error('An Instagram account is no longer connected to this Page');
+        await saveAccount(
+          wid,
+          pending.platform,
+          pending.platform === 'instagram' ? page.instagram_business_account!.id : page.id,
+          pending.platform === 'instagram'
+            ? page.instagram_business_account!.username || page.name
+            : page.name,
+          { access_token: page.access_token, page_id: page.id },
+        );
+      }
+      checked(
+        await db
+          .from('pending_connections')
+          .delete()
+          .eq('id', p.pendingId)
+          .eq('workspace_id', wid)
+          .eq('user_id', m.user_id),
+      );
+      return json({ status: 'connected', connected: selected.length });
+    }
     if (action === 'disconnectAccount') {
       const account = await record(wid, 'accounts', p.accountId);
       checked(
@@ -80,6 +156,25 @@ Deno.serve(async (req) => {
     if (action === 'prepareUpload' || action === 'sendReply') {
       const c = await record(wid, 'conversations', p.conversationId);
       canAccess(m, c);
+      if (action === 'sendReply') {
+        if (
+          typeof p.operationId !== 'string' ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+            p.operationId,
+          )
+        )
+          throw new Error('Invalid operation ID');
+        const existing = checked(
+          await db
+            .from('send_operations')
+            .select('conversation_id,status,result')
+            .eq('workspace_id', wid)
+            .eq('id', p.operationId)
+            .maybeSingle(),
+        );
+        const replay = replayStoredOperation(p.operationId, c.id, existing);
+        if (replay) return json(replay);
+      }
       const account = await record(wid, 'accounts', c.accountId);
       if (account.status !== 'connected' || !account.capabilities.reply)
         throw new Error('Reconnect this account before replying');
@@ -100,7 +195,6 @@ Deno.serve(async (req) => {
       const text = String(p.text || '').trim();
       if (text.length > 4000 || (!text && !p.mediaPath))
         throw new Error('Enter a reply or attach a file');
-      if (!/^[a-f0-9-]{36}$/.test(p.operationId || '')) throw new Error('Invalid operation ID');
       let attachment: any, mediaUrl: string | undefined;
       if (p.mediaPath) {
         if (!p.mediaPath.startsWith(`${wid}/${p.conversationId}/`))
@@ -117,10 +211,21 @@ Deno.serve(async (req) => {
       const claim = await db
         .from('send_operations')
         .insert({ workspace_id: wid, id: p.operationId, conversation_id: p.conversationId });
-      if (claim.error)
+      if (claim.error) {
+        const existing = checked(
+          await db
+            .from('send_operations')
+            .select('conversation_id,status,result')
+            .eq('workspace_id', wid)
+            .eq('id', p.operationId)
+            .maybeSingle(),
+        );
+        const replay = replayStoredOperation(p.operationId, c.id, existing);
+        if (replay) return json(replay);
         throw new Error(
           'A reply is already in progress or needs reconciliation. Check the source platform before retrying.',
         );
+      }
       let dispatched = false;
       try {
         const cred = await credential(wid, c.accountId),
@@ -145,10 +250,13 @@ Deno.serve(async (req) => {
           });
         } else if (account.platform === 'facebook' || account.platform === 'instagram') {
           if (attachment && text) throw new Error('Send this media and text as separate replies.');
-          const path =
-            c.kind === 'comment'
-              ? `${c.externalId}/${account.platform === 'instagram' ? 'replies' : 'comments'}`
-              : `${account.externalId}/messages`;
+          const path = socialMessagePath(
+            account.platform,
+            c.kind,
+            account.externalId,
+            cred.secret.page_id,
+            c.externalId,
+          );
           const message = attachment
             ? { attachment: { type: attachment.type.split('/')[0], payload: { url: mediaUrl } } }
             : { text };
@@ -202,7 +310,7 @@ Deno.serve(async (req) => {
             .eq('workspace_id', wid)
             .eq('id', p.operationId),
         );
-        return json({ id });
+        return json({ operationId: p.operationId, status: 'sent', result: { id } });
       } catch (e) {
         const uncertain = dispatched && (!(e instanceof ProviderError) || e.ambiguous);
         checked(

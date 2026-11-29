@@ -157,6 +157,75 @@ function encodeBase64(value: Uint8Array) {
   for (const byte of value) binary += String.fromCharCode(byte);
   return btoa(binary);
 }
+async function encryptPendingToken(wid: string, id: string, token: string) {
+  const key = await crypto.subtle.importKey('raw', tokenEncryptionKey(), 'AES-GCM', false, [
+    'encrypt',
+  ]);
+  const iv = crypto.getRandomValues(new Uint8Array(12)),
+    ciphertext = await crypto.subtle.encrypt(
+      {
+        name: 'AES-GCM',
+        iv,
+        additionalData: new TextEncoder().encode(`${wid}:pending:${id}:access_token`),
+      },
+      key,
+      new TextEncoder().encode(JSON.stringify(token)),
+    );
+  return { iv: encodeBase64(iv), ciphertext: encodeBase64(new Uint8Array(ciphertext)) };
+}
+export async function savePendingConnection(
+  wid: string,
+  userId: string,
+  platform: 'facebook' | 'instagram',
+  token: string,
+) {
+  const now = new Date().toISOString();
+  checked(await db.from('pending_connections').delete().lte('expires_at', now));
+  const id = crypto.randomUUID(),
+    encryptedToken = await encryptPendingToken(wid, id, token);
+  checked(
+    await db.from('pending_connections').insert({
+      id,
+      workspace_id: wid,
+      user_id: userId,
+      platform,
+      encrypted_tokens: { access_token: encryptedToken },
+    }),
+  );
+  return id;
+}
+export async function loadPendingConnection(wid: string, userId: string, id: string) {
+  const pending = checked(
+    await db
+      .from('pending_connections')
+      .select('platform,encrypted_tokens,expires_at')
+      .eq('id', id)
+      .eq('workspace_id', wid)
+      .eq('user_id', userId)
+      .gt('expires_at', new Date().toISOString())
+      .maybeSingle(),
+  );
+  if (!pending) throw new Error('This authorization expired. Please connect the channel again.');
+  const encrypted = pending.encrypted_tokens?.access_token;
+  if (!encrypted?.iv || !encrypted?.ciphertext)
+    throw new Error('The pending authorization could not be read.');
+  const key = await crypto.subtle.importKey('raw', tokenEncryptionKey(), 'AES-GCM', false, [
+    'decrypt',
+  ]);
+  const plaintext = await crypto.subtle.decrypt(
+    {
+      name: 'AES-GCM',
+      iv: decodeBase64(encrypted.iv),
+      additionalData: new TextEncoder().encode(`${wid}:pending:${id}:access_token`),
+    },
+    key,
+    decodeBase64(encrypted.ciphertext),
+  );
+  const accessToken = JSON.parse(new TextDecoder().decode(plaintext));
+  if (typeof accessToken !== 'string')
+    throw new Error('The pending authorization token is invalid.');
+  return { platform: pending.platform as 'facebook' | 'instagram', accessToken };
+}
 export async function saveAccount(
   wid: string,
   platform: string,

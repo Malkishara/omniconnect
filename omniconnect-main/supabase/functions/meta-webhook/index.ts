@@ -11,6 +11,7 @@ import {
   record,
   credential,
 } from '../_shared/core.ts';
+import { acceptsCommentChange } from '../_shared/meta-webhook.ts';
 const MAX = 30 * 1024 * 1024;
 async function attachment(wid: string, cid: string, mid: string, item: any, token: string) {
   let url = item.payload?.url,
@@ -229,12 +230,7 @@ Deno.serve(async (req) => {
             };
             for (const cred of creds || []) await accept(cred, event);
           }
-        } else if (
-          ['feed', 'comments'].includes(change.field) &&
-          v.item !== 'post' &&
-          v.verb !== 'remove' &&
-          v.from?.id !== entry.id
-        ) {
+        } else if (acceptsCommentChange(change.field, v) && v.from?.id !== entry.id) {
           const creds = await credentialsFor(undefined, entry.id);
           for (const cred of creds || []) {
             const id = v.comment_id || v.id;

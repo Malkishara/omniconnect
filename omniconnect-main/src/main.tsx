@@ -10,7 +10,7 @@ import {
   Navigate,
 } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { signIn, resetPassword, signOut } from './auth';
+import { signIn, signInWithFacebook, resetPassword, signOut } from './auth';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -45,6 +45,7 @@ import {
   Users,
   X,
   LogOut,
+  Facebook,
   RefreshCw,
   Mail,
   Clock,
@@ -191,6 +192,18 @@ function SignIn() {
     formState: { errors },
     getValues,
   } = useForm<z.infer<typeof loginSchema>>({ resolver: zodResolver(loginSchema) });
+  useEffect(() => {
+    const params = new URLSearchParams(location.search),
+      description = params.get('error_description') || params.get('error');
+    if (description) {
+      setError(
+        /cancel|denied|access_denied/i.test(description)
+          ? 'Facebook sign-in was cancelled. You can try again or sign in with email.'
+          : 'Facebook sign-in could not be completed. Please try again.',
+      );
+      history.replaceState(null, '', location.pathname + location.hash);
+    }
+  }, []);
   async function submit(data: z.infer<typeof loginSchema>) {
     setBusy(true);
     try {
@@ -244,6 +257,26 @@ function SignIn() {
             {busy ? 'Please wait…' : register ? 'Create account' : 'Sign in'}
           </button>
         </form>
+        {!register && (
+          <>
+            <div className="auth-divider"><span>or</span></div>
+            <button
+              type="button"
+              className="wide"
+              disabled={!liveReady || busy}
+              onClick={() => {
+                setError('');
+                setBusy(true);
+                signInWithFacebook()
+                  .catch((e) => setError((e as Error).message))
+                  .finally(() => setBusy(false));
+              }}
+            >
+              <Facebook size={17} />
+              Continue with Facebook
+            </button>
+          </>
+        )}
         <div className="inline">
           <button className="text-button" onClick={() => setRegister(!register)}>
             {register ? 'Already have an account?' : 'Create an account'}
@@ -1026,6 +1059,8 @@ function ConversationDetail({
     [busy, setBusy] = useState(false),
     [note, setNote] = useState(false),
     [confirm, setConfirm] = useState(false),
+    [operationId, setOperationId] = useState(''),
+    [sendError, setSendError] = useState(''),
     [historyLimit, setHistoryLimit] = useState(200),
     [attachment, setAttachment] = useState<File | null>(null);
   const history = useCollection<Message>(
@@ -1060,16 +1095,29 @@ function ConversationDetail({
         if (uploaded.error) throw uploaded.error;
         mediaPath = data.path;
       }
-      await a.action(note ? 'addNote' : 'sendReply', {
+      const result = await a.action(note ? 'addNote' : 'sendReply', {
         conversationId: c.id,
         text,
         mediaPath,
-        ...(!note ? { operationId: crypto.randomUUID() } : {}),
+        ...(!note ? { operationId } : {}),
       });
+      if (!note && result.status !== 'sent') {
+        setSendError(
+          result.status === 'unknown'
+            ? 'The send result is unknown. Check the source platform before taking further action.'
+            : result.status === 'sending'
+              ? 'This reply is still being processed. Check again before retrying.'
+              : 'The reply was not sent. Open a new confirmation to try again.',
+        );
+        return;
+      }
       setAttachment(null);
       setText('');
+      setOperationId('');
+      setSendError('');
       setConfirm(false);
-    } catch {
+    } catch (e) {
+      setSendError((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -1273,7 +1321,14 @@ function ConversationDetail({
             <button
               className="primary"
               disabled={(!text.trim() && !attachment) || busy || (note ? !canEdit : !canSend)}
-              onClick={() => (note ? send() : setConfirm(true))}
+              onClick={() => {
+                if (note) void send();
+                else {
+                  setOperationId(crypto.randomUUID());
+                  setSendError('');
+                  setConfirm(true);
+                }
+              }}
             >
               {busy ? 'Sending…' : note ? 'Save note' : 'Send reply'}
               <Send size={14} />
@@ -1303,6 +1358,7 @@ function ConversationDetail({
           <p>
             {`This will send to ${c.author} on ${labels[c.platform]}.`}
           </p>
+          {sendError && <p className="error" role="alert">{sendError}</p>}
           <button className="primary" disabled={busy} onClick={send}>
             {busy ? 'Sending…' : 'Confirm reply'}
           </button>
