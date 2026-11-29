@@ -76,6 +76,7 @@ export async function record(wid: string, collection: string, id: string) {
       accountId: conversation.account_id,
       externalId: conversation.external_id,
       recipientId: conversation.recipient_id,
+      assignedTo: conversation.assigned_to,
       lastInboundAt: new Date(conversation.last_inbound_at).getTime(),
       lastActivityAt: new Date(conversation.last_activity_at).getTime(),
       createdAt: new Date(conversation.created_at).getTime(),
