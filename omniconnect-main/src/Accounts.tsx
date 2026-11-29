@@ -73,8 +73,8 @@ export function Accounts() {
     const data = {
       state: signupStateRef.current,
       code: signupCodeRef.current,
-      phoneNumberId: signupDetailsRef.current.phoneNumberId,
-      wabaId: signupDetailsRef.current.wabaId,
+      phone_number_id: signupDetailsRef.current.phoneNumberId,
+      waba_id: signupDetailsRef.current.wabaId,
     };
     setBusy('whatsapp-signup');
     setError('');
