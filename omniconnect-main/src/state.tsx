@@ -1,7 +1,23 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { appUser, type User } from './auth';
 import { supabase, call } from './supabase';
-import type { Conversation, Account, Template, Member, Notice, Message, Role } from './types';
+import type {
+  Conversation,
+  ConnectedAccount,
+  Template,
+  Member,
+  Notice,
+  Message,
+  Role,
+  WorkspaceMemberRow,
+  ConnectedAccountRow,
+  ConversationRow,
+  MessageRow,
+  NoteRow,
+  SavedReplyRow,
+  NotificationRow,
+  AuditLogRow,
+} from './types';
 export function collectionQuery(path: string, sort?: string, pageSize = 100, assigned?: string) {
   if (!supabase) throw new Error('Supabase is not configured.');
   const p = path.split('/');
@@ -15,15 +31,144 @@ export function collectionQuery(path: string, sort?: string, pageSize = 100, ass
       .from('workspace_members')
       .select('user_id,role,name,email')
       .eq('workspace_id', p[1]);
-  let q = supabase
-    .from('records')
-    .select('id,data')
-    .eq('workspace_id', p[1])
-    .eq('collection', p.length > 4 ? p[4] : p[2])
-    .eq('parent_id', p.length > 4 ? p[3] : '');
-  if (assigned) q = q.eq('data->>assignedTo', assigned);
-  if (sort) q = q.order('data->' + sort, { ascending: false });
+  const collection = p.length > 4 ? p[4] : p[2],
+    tables: Record<string, string> = {
+      accounts: 'connected_accounts',
+      conversations: 'conversations',
+      messages: 'messages',
+      notes: 'notes',
+      savedReplies: 'saved_replies',
+      notifications: 'notifications',
+      auditLogs: 'audit_logs',
+    },
+    table = tables[collection];
+  if (!table) throw new Error('Unsupported workspace collection');
+  const selection =
+    collection === 'conversations'
+      ? '*,connected_accounts!inner(name,platform)'
+      : '*';
+  let q: any = supabase.from(table).select(selection).eq('workspace_id', p[1]);
+  if (p.length > 4) q = q.eq('conversation_id', p[3]);
+  if (assigned && collection === 'conversations') q = q.eq('assigned_to', assigned);
+  const sortColumns: Record<string, string> = {
+    lastActivityAt: 'last_activity_at',
+    sentAt: 'sent_at',
+    createdAt: 'created_at',
+  };
+  if (sort && sortColumns[sort]) q = q.order(sortColumns[sort], { ascending: false });
   return q.limit(pageSize);
+}
+function workspaceRow(row: unknown, path: string) {
+  const collection = path.split('/').length > 4 ? path.split('/')[4] : path.split('/')[2];
+  if (path.startsWith('users/')) {
+    const membership = row as WorkspaceMemberRow & { workspaces?: { name: string } };
+    return { id: membership.workspace_id, name: membership.workspaces?.name, role: membership.role };
+  }
+  if (collection === 'members') {
+    const member = row as WorkspaceMemberRow;
+    return { id: member.user_id, name: member.name, email: member.email, role: member.role };
+  }
+  if (collection === 'accounts') {
+    const account = row as ConnectedAccountRow;
+    return {
+      id: account.id,
+      platform: account.platform,
+      name: account.name,
+      externalId: account.external_id,
+      status: account.status,
+      capabilities: account.capabilities,
+      lastSyncAt: account.last_sync_at ? new Date(account.last_sync_at).getTime() : undefined,
+      error: account.error || undefined,
+      lastSyncError: account.last_sync_error || undefined,
+      syncedCount: account.synced_count || undefined,
+    };
+  }
+  if (collection === 'conversations') {
+    const conversation = row as ConversationRow & {
+      connected_accounts?: { name: string; platform: Conversation['platform'] };
+    };
+    if (!conversation.connected_accounts)
+      throw new Error('Conversation account information was not returned');
+    return {
+      id: conversation.id,
+      accountId: conversation.account_id,
+      accountName: conversation.connected_accounts.name,
+      platform: conversation.connected_accounts.platform,
+      kind: conversation.kind,
+      author: conversation.author,
+      preview: conversation.preview,
+      status: conversation.status,
+      assignedTo: conversation.assigned_to,
+      priority: conversation.priority,
+      unreadCount: conversation.unread_count,
+      answered: conversation.answered,
+      createdAt: new Date(conversation.created_at).getTime(),
+      lastActivityAt: new Date(conversation.last_activity_at).getTime(),
+      lastInboundAt: new Date(conversation.last_inbound_at).getTime(),
+      audienceCount: conversation.audience_count,
+      audienceSource: conversation.audience_source || undefined,
+      originalUrl: conversation.original_url || undefined,
+      context: conversation.context || undefined,
+      externalId: conversation.external_id,
+      recipientId: conversation.recipient_id || undefined,
+      firstResponseAt: conversation.first_response_at
+        ? new Date(conversation.first_response_at).getTime()
+        : undefined,
+      resolvedAt: conversation.resolved_at ? new Date(conversation.resolved_at).getTime() : undefined,
+      uncertainReply: conversation.uncertain_reply,
+      repliesComplete: conversation.replies_complete,
+      repliesLoadedAt: conversation.replies_loaded_at
+        ? new Date(conversation.replies_loaded_at).getTime()
+        : undefined,
+    };
+  }
+  if (collection === 'messages') {
+    const message = row as MessageRow;
+    return {
+      id: message.external_message_id,
+      content: message.content,
+      author: message.author,
+      direction: message.direction,
+      sentAt: new Date(message.sent_at).getTime(),
+      deliveryStatus: message.delivery_status || undefined,
+      attachments: message.attachments,
+    };
+  }
+  if (collection === 'notes') {
+    const note = row as NoteRow;
+    return {
+      id: note.id,
+      content: note.content,
+      author: note.author_name,
+      createdAt: new Date(note.created_at).getTime(),
+    };
+  }
+  if (collection === 'savedReplies') {
+    const reply = row as SavedReplyRow;
+    return { id: reply.id, title: reply.title, content: reply.content, category: reply.category };
+  }
+  if (collection === 'notifications') {
+    const notification = row as NotificationRow;
+    return {
+      id: notification.id,
+      title: notification.title,
+      platform: notification.platform,
+      conversationId: notification.conversation_id,
+      read: notification.read,
+      createdAt: new Date(notification.created_at).getTime(),
+    };
+  }
+  if (collection === 'auditLogs') {
+    const log = row as AuditLogRow;
+    return {
+      id: log.id,
+      action: log.action,
+      target: log.target,
+      uid: log.user_id,
+      createdAt: new Date(log.created_at).getTime(),
+    };
+  }
+  return row;
 }
 function useCollection<T>(
   path: string | null,
@@ -47,15 +192,7 @@ function useCollection<T>(
         if (!active) return;
         if (error) throw error;
         setError('');
-        setItems(
-          (data || []).map((r: any) =>
-            r.data
-              ? { ...r.data, id: r.id }
-              : path.startsWith('users/')
-                ? { id: r.workspace_id, name: r.workspaces?.name, role: r.role }
-                : { id: r.user_id, ...r },
-          ) as T[],
-        );
+        setItems((data || []).map((row: any) => workspaceRow(row, path)) as T[]);
       } catch (e) {
         if (active) setError(e instanceof Error ? e.message : String((e as any).message || e));
       } finally {
@@ -116,7 +253,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     pageSize,
     role === 'agent' ? user?.uid : undefined,
   );
-  const accounts = useCollection<Account>(base && base + '/accounts');
+  const accounts = useCollection<ConnectedAccount>(base && base + '/accounts');
   const templates = useCollection<Template>(base && base + '/savedReplies');
   const members = useCollection<Member>(base && base + '/members');
   const notices = useCollection<Notice>(
@@ -184,7 +321,7 @@ export function useApp() {
     role: Role;
     base: string | null;
     conversations: Conversation[];
-    accounts: Account[];
+    accounts: ConnectedAccount[];
     templates: Template[];
     setTemplates: React.Dispatch<React.SetStateAction<Template[]>>;
     members: Member[];

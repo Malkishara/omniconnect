@@ -1,6 +1,16 @@
 import { verifySignature } from '../_shared/security.ts';
 import { completeDuplicate, requireMediaResponse } from '../_shared/webhook-media.ts';
-import { db, env, checked, graph, provider, ingest, digest, record } from '../_shared/core.ts';
+import {
+  db,
+  env,
+  checked,
+  graph,
+  provider,
+  ingest,
+  digest,
+  record,
+  credential,
+} from '../_shared/core.ts';
 const MAX = 30 * 1024 * 1024;
 async function attachment(wid: string, cid: string, mid: string, item: any, token: string) {
   let url = item.payload?.url,
@@ -63,17 +73,36 @@ async function accept(cred: any, event: any) {
   if (account.status !== 'connected') return;
   const cid = accountId + '_' + (event.kind === 'comment' ? event.id : event.sender),
     mid = String(event.id);
+  checked(
+    await db.from('webhook_events').upsert(
+      {
+        workspace_id: wid,
+        account_id: accountId,
+        provider_event_id: mid,
+        event_type: event.kind,
+        payload_hash: await digest(JSON.stringify(event)),
+      },
+      { onConflict: 'account_id,provider_event_id', ignoreDuplicates: true },
+    ),
+  );
   const exists = checked(
     await db
-      .from('records')
-      .select('data')
-      .eq('workspace_id', wid)
-      .eq('collection', 'messages')
-      .eq('parent_id', cid)
-      .eq('id', mid)
+      .from('messages')
+      .select('content,attachments')
+      .eq('account_id', accountId)
+      .eq('external_message_id', mid)
       .maybeSingle(),
   );
-  if (completeDuplicate(exists?.data, event.text || '', event.attachments?.length || 0)) return;
+  if (completeDuplicate(exists || undefined, event.text || '', event.attachments?.length || 0)) {
+    checked(
+      await db
+        .from('webhook_events')
+        .update({ processed_at: new Date().toISOString() })
+        .eq('account_id', accountId)
+        .eq('provider_event_id', mid),
+    );
+    return;
+  }
   const attachments = [];
   for (const [i, item] of (event.attachments || []).entries())
     attachments.push(await attachment(wid, cid, mid + '_' + i, item, cred.secret.access_token));
@@ -104,13 +133,20 @@ async function accept(cred: any, event: any) {
     audienceCount,
     audienceSource: audienceCount === null ? 'unavailable' : 'Instagram profile API',
   };
-  const changed = await ingest(wid, cid, mid, conversation, {
+  const changed = await ingest(wid, cid, mid, { ...conversation, accountId }, {
     content: event.text || '',
     author,
     direction: 'inbound',
     sentAt: event.time,
-    ...(attachments.length ? { attachments } : {}),
+    attachments,
   });
+  checked(
+    await db
+      .from('webhook_events')
+      .update({ processed_at: new Date().toISOString() })
+      .eq('account_id', accountId)
+      .eq('provider_event_id', mid),
+  );
   if (changed && attachments.some((a) => a.blocked) && event.kind === 'message') {
     const text =
       'You cannot upload messages over 30 MB to this service. Please compress the file, split the video, or send a secure sharing link instead.';
@@ -142,6 +178,20 @@ async function accept(cred: any, event: any) {
     }
   }
 }
+async function credentialsFor(platform: string | undefined, externalId: string) {
+  let query = db
+    .from('connected_accounts')
+    .select('id,workspace_id')
+    .eq('external_id', externalId)
+    .eq('status', 'connected');
+  if (platform) query = query.eq('platform', platform);
+  const accounts = checked(await query);
+  return Promise.all(
+    (accounts || []).map((account: { id: string; workspace_id: string }) =>
+      credential(account.workspace_id, account.id),
+    ),
+  );
+}
 Deno.serve(async (req) => {
   try {
     const url = new URL(req.url);
@@ -165,13 +215,7 @@ Deno.serve(async (req) => {
       for (const change of entry.changes || []) {
         const v = change.value || {};
         if (change.field === 'messages' && v.metadata?.phone_number_id) {
-          const creds = checked(
-            await db
-              .from('provider_credentials')
-              .select('*')
-              .eq('platform', 'whatsapp')
-              .eq('external_id', v.metadata.phone_number_id),
-          );
+          const creds = await credentialsFor('whatsapp', v.metadata.phone_number_id);
           for (const message of v.messages || []) {
             const media = message[message.type];
             const event = {
@@ -191,9 +235,7 @@ Deno.serve(async (req) => {
           v.verb !== 'remove' &&
           v.from?.id !== entry.id
         ) {
-          const creds = checked(
-            await db.from('provider_credentials').select('*').eq('external_id', entry.id),
-          );
+          const creds = await credentialsFor(undefined, entry.id);
           for (const cred of creds || []) {
             const id = v.comment_id || v.id;
             if (id)
@@ -210,9 +252,7 @@ Deno.serve(async (req) => {
       }
       for (const event of entry.messaging || []) {
         if (!event.message?.mid || event.message.is_echo) continue;
-        const creds = checked(
-          await db.from('provider_credentials').select('*').eq('external_id', entry.id),
-        );
+        const creds = await credentialsFor(undefined, entry.id);
         for (const cred of creds || [])
           await accept(cred, {
             id: event.message.mid,

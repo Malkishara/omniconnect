@@ -46,55 +46,181 @@ export async function member(request: Request, wid: string, roles?: string[]) {
   return m;
 }
 export async function record(wid: string, collection: string, id: string) {
-  return checked(
-    await db
-      .from('records')
-      .select('data')
-      .eq('workspace_id', wid)
-      .eq('collection', collection)
-      .eq('parent_id', '')
-      .eq('id', id)
-      .single(),
-  )!.data;
+  if (collection === 'accounts') {
+    const account = checked(
+      await db
+        .from('connected_accounts')
+        .select('*')
+        .eq('workspace_id', wid)
+        .eq('id', id)
+        .single(),
+    );
+    return {
+      ...account,
+      externalId: account.external_id,
+      lastSyncAt: account.last_sync_at ? new Date(account.last_sync_at).getTime() : undefined,
+      lastSyncError: account.last_sync_error,
+    };
+  }
+  if (collection === 'conversations') {
+    const conversation = checked(
+      await db
+        .from('conversations')
+        .select('*')
+        .eq('workspace_id', wid)
+        .eq('id', id)
+        .single(),
+    );
+    return {
+      ...conversation,
+      accountId: conversation.account_id,
+      externalId: conversation.external_id,
+      recipientId: conversation.recipient_id,
+      lastInboundAt: new Date(conversation.last_inbound_at).getTime(),
+      lastActivityAt: new Date(conversation.last_activity_at).getTime(),
+      createdAt: new Date(conversation.created_at).getTime(),
+      firstResponseAt: conversation.first_response_at
+        ? new Date(conversation.first_response_at).getTime()
+        : undefined,
+      uncertainReply: conversation.uncertain_reply,
+    };
+  }
+  throw new Error('Unsupported database record');
 }
-export async function put(wid: string, collection: string, id: string, data: any, parent_id = '') {
-  checked(await db.from('records').upsert({ workspace_id: wid, collection, parent_id, id, data }));
-}
-export async function credential(wid: string, id: string) {
-  return checked(
+export type ProviderSecret = {
+  access_token: string;
+  refresh_token?: string;
+  expires_at?: number;
+  waba_id?: string;
+  page_id?: string;
+};
+export async function credential(wid: string, id: string): Promise<{
+  workspace_id: string;
+  account_id: string;
+  secret: ProviderSecret;
+}> {
+  const row = checked(
     await db
-      .from('provider_credentials')
-      .select('*')
+      .from('channel_credentials')
+      .select('encrypted_tokens')
       .eq('workspace_id', wid)
       .eq('account_id', id)
       .single(),
   );
+  if (!row) throw new Error('Stored provider credential was not found');
+  const key = await crypto.subtle.importKey('raw', tokenEncryptionKey(), 'AES-GCM', false, [
+    'decrypt',
+  ]);
+  const secret: Record<string, unknown> = {};
+  for (const [name, encrypted] of Object.entries(row.encrypted_tokens as Record<
+    string,
+    { iv: string; ciphertext: string }
+  >)) {
+    const plaintext = await crypto.subtle.decrypt(
+      {
+        name: 'AES-GCM',
+        iv: decodeBase64(encrypted.iv),
+        additionalData: new TextEncoder().encode(`${wid}:${id}:${name}`),
+      },
+      key,
+      decodeBase64(encrypted.ciphertext),
+    );
+    secret[name] = JSON.parse(new TextDecoder().decode(plaintext));
+  }
+  if (typeof secret.access_token !== 'string')
+    throw new Error('Stored provider credential is invalid');
+  const providerSecret: ProviderSecret = { access_token: secret.access_token };
+  if (typeof secret.refresh_token === 'string') providerSecret.refresh_token = secret.refresh_token;
+  if (typeof secret.expires_at === 'number') providerSecret.expires_at = secret.expires_at;
+  if (typeof secret.waba_id === 'string') providerSecret.waba_id = secret.waba_id;
+  if (typeof secret.page_id === 'string') providerSecret.page_id = secret.page_id;
+  return {
+    workspace_id: wid,
+    account_id: id,
+    secret: providerSecret,
+  };
+}
+function tokenEncryptionKey() {
+  const raw = env('TOKEN_ENCRYPTION_KEY');
+  if (/^[a-f0-9]{64}$/i.test(raw))
+    return new Uint8Array(raw.match(/.{2}/g)!.map((byte) => parseInt(byte, 16)));
+  const key = decodeBase64(raw);
+  if (key.length !== 32) throw new Error('TOKEN_ENCRYPTION_KEY must encode 32 bytes');
+  return key;
+}
+function decodeBase64(value: string) {
+  return Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
+}
+function encodeBase64(value: Uint8Array) {
+  let binary = '';
+  for (const byte of value) binary += String.fromCharCode(byte);
+  return btoa(binary);
 }
 export async function saveAccount(
   wid: string,
   platform: string,
   externalId: string,
   name: string,
-  secret: any,
+  secret: ProviderSecret,
 ) {
-  const id = platform + '_' + externalId;
+  const key = await crypto.subtle.importKey('raw', tokenEncryptionKey(), 'AES-GCM', false, [
+    'encrypt',
+  ]);
+  const account = checked(
+    await db
+      .from('connected_accounts')
+      .upsert(
+        {
+          workspace_id: wid,
+          platform,
+          external_id: externalId,
+          name,
+          status: 'disconnected',
+          capabilities: {
+            comments: ['facebook', 'instagram'].includes(platform),
+            messages: true,
+            reply: true,
+          },
+        },
+        { onConflict: 'workspace_id,platform,external_id' },
+      )
+      .select('id')
+      .single(),
+  );
+  if (!account) throw new Error('Connected account could not be saved');
+  const encryptedTokens: Record<string, { iv: string; ciphertext: string }> = {};
+  for (const [name, value] of Object.entries(secret)) {
+    const iv = crypto.getRandomValues(new Uint8Array(12)),
+      ciphertext = await crypto.subtle.encrypt(
+        {
+          name: 'AES-GCM',
+          iv,
+          additionalData: new TextEncoder().encode(`${wid}:${account.id}:${name}`),
+        },
+        key,
+        new TextEncoder().encode(JSON.stringify(value)),
+      );
+    encryptedTokens[name] = {
+      iv: encodeBase64(iv),
+      ciphertext: encodeBase64(new Uint8Array(ciphertext)),
+    };
+  }
+  checked(
+    await db.from('channel_credentials').upsert({
+      workspace_id: wid,
+      account_id: account.id,
+      encrypted_tokens: encryptedTokens,
+      updated_at: new Date().toISOString(),
+    }),
+  );
   checked(
     await db
-      .from('provider_credentials')
-      .upsert({ workspace_id: wid, account_id: id, platform, external_id: externalId, secret }),
+      .from('connected_accounts')
+      .update({ status: 'connected' })
+      .eq('workspace_id', wid)
+      .eq('id', account.id),
   );
-  await put(wid, 'accounts', id, {
-    platform,
-    externalId,
-    name,
-    status: 'connected',
-    capabilities: {
-      comments: ['facebook', 'instagram'].includes(platform),
-      messages: true,
-      reply: true,
-    },
-  });
-  return id;
+  return account.id;
 }
 export async function ingest(
   wid: string,

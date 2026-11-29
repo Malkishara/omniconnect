@@ -22,9 +22,9 @@ Build settings: https://developers.cloudflare.com/pages/configuration/build-conf
 
 ## Supabase backend
 
-1. Inspect the existing schema and migration history before applying pending files from `supabase/migrations/` in filename order. The initial migration creates application tables; `202611270002_imported_reply_state.sql` updates imported-reply status handling without dropping data. Use authenticated Supabase tooling or SQL Editor, and do not rerun the initial migration against existing tables.
+1. Apply the migration in `supabase/migrations/` to the new, empty Supabase project. This schema is intended for a fresh project; do not apply it over an existing app schema.
 2. Deploy `social`, `oauth-callback`, and `meta-webhook`. `verify_jwt=false` is intentional: `social` independently validates the bearer session with `auth.getUser` and workspace membership; callbacks verify single-use OAuth state; webhooks verify the raw-body HMAC. Never remove these checks.
-3. Configure secrets listed in `supabase/.env.example`, replacing placeholder URLs. Supabase supplies its internal URL and service role key. Privileged keys belong only on the server.
+3. Configure secrets listed in `supabase/.env.example`, replacing placeholder URLs. Generate `TOKEN_ENCRYPTION_KEY` as 32 random bytes encoded in base64 or 64 hexadecimal characters. Supabase supplies its internal URL and service role key. Privileged keys belong only on the server.
 4. Enable email/password authentication and production SMTP.
 5. Configure the Meta OAuth callback as `<SUPABASE_PROJECT_URL>/functions/v1/oauth-callback`. Configure the Meta webhook callback as `<SUPABASE_PROJECT_URL>/functions/v1/meta-webhook` and a deployment-specific verify token.
 6. Verify RLS and private media access, then create a real test workspace. Test sign-in/recovery, inbound events, replies, duplicate delivery, role isolation and foreground refresh before client handover.

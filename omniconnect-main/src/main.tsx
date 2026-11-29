@@ -1152,20 +1152,12 @@ function ConversationDetail({
         {c.kind === 'comment' && (
           <div className="post-context">
             <div className="post-thumbnail">
-              {c.context?.thumbnail && c.context.thumbnail.startsWith('https://i.ytimg.com/') ? (
-                <img src={c.context.thumbnail} alt="Video thumbnail" loading="lazy" />
-              ) : (
-                <Video size={28} />
-              )}
+              <Video size={28} />
             </div>
             <div>
               <small>ORIGINAL CONTENT</small>
               <strong>{c.context?.title || 'Source post'}</strong>
-              {c.context?.publishedAt && (
-                <small>Published {new Date(c.context.publishedAt).toLocaleDateString()}</small>
-              )}
               <p>{c.context?.history || 'Only synchronized replies are shown.'}</p>
-              {c.context?.likeCount !== undefined && <small>{c.context.likeCount} likes</small>}
             </div>
           </div>
         )}
@@ -1647,7 +1639,7 @@ function SettingsPage() {
     id: string;
     action: string;
     target: string;
-    uid: string;
+    uid: string | null;
     createdAt: number;
   }>(a.base && a.role === 'admin' ? a.base + '/auditLogs' : null, 'createdAt');
   return (

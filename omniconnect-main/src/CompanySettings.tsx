@@ -14,7 +14,7 @@ export function CompanySettings() {
     let active = true;
     supabase
       .from('workspaces')
-      .select('name,details')
+      .select('name,support_email,website,description')
       .eq('id', a.workspaceId)
       .single()
       .then(({ data, error }) => {
@@ -23,7 +23,13 @@ export function CompanySettings() {
           setError(error.message);
           return;
         }
-        if (data) setDetails({ ...empty, ...data.details, name: data.name });
+        if (data)
+          setDetails({
+            name: data.name,
+            supportEmail: data.support_email || '',
+            website: data.website || '',
+            description: data.description || '',
+          });
       });
     return () => {
       active = false;

@@ -7,7 +7,6 @@ import {
   checked,
   member,
   record,
-  put,
   credential,
   saveAccount,
   ingest,
@@ -64,12 +63,18 @@ Deno.serve(async (req) => {
       const account = await record(wid, 'accounts', p.accountId);
       checked(
         await db
-          .from('provider_credentials')
+          .from('channel_credentials')
           .delete()
           .eq('workspace_id', wid)
           .eq('account_id', p.accountId),
       );
-      await put(wid, 'accounts', p.accountId, { ...account, status: 'disconnected' });
+      checked(
+        await db
+          .from('connected_accounts')
+          .update({ status: 'disconnected' })
+          .eq('workspace_id', wid)
+          .eq('id', p.accountId),
+      );
       return json({ ok: true });
     }
     if (action === 'prepareUpload' || action === 'sendReply') {
@@ -180,11 +185,16 @@ Deno.serve(async (req) => {
           message,
         );
         const latest = await record(wid, 'conversations', p.conversationId);
-        await put(wid, 'conversations', p.conversationId, {
-          ...latest,
-          answered: true,
-          firstResponseAt: c.firstResponseAt || Date.now(),
-        });
+        checked(
+          await db
+            .from('conversations')
+            .update({
+              answered: true,
+              first_response_at: latest.first_response_at || new Date().toISOString(),
+            })
+            .eq('workspace_id', wid)
+            .eq('id', p.conversationId),
+        );
         checked(
           await db
             .from('send_operations')
@@ -203,8 +213,13 @@ Deno.serve(async (req) => {
             .eq('id', p.operationId),
         );
         if (uncertain) {
-          const latest = await record(wid, 'conversations', p.conversationId);
-          await put(wid, 'conversations', p.conversationId, { ...latest, uncertainReply: true });
+          checked(
+            await db
+              .from('conversations')
+              .update({ uncertain_reply: true })
+              .eq('workspace_id', wid)
+              .eq('id', p.conversationId),
+          );
         }
         throw e;
       }

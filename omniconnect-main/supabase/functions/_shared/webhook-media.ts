@@ -1,7 +1,7 @@
 type SavedAttachment = { path?: string; blocked?: boolean };
 type SavedMessage = { content?: string; attachments?: SavedAttachment[] };
 
-// Retry legacy incomplete media records, while completed duplicate events stay read-only.
+// Retry incomplete media imports, while completed duplicate events stay read-only.
 export function completeDuplicate(
   existing: SavedMessage | undefined,
   text: string,
