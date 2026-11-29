@@ -1,4 +1,4 @@
-project_id = "fquzkyexdayimnlqdzje"
+project_id = "YOUR_PROJECT_REF"
 [functions.social]
 verify_jwt = false
 [functions.oauth-callback]
