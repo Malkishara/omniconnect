@@ -1,4 +1,4 @@
-export type Platform = 'whatsapp' | 'facebook' | 'instagram' | 'tiktok' | 'youtube';
+export type Platform = 'whatsapp' | 'facebook' | 'instagram';
 export type Role = 'admin' | 'marketing' | 'agent' | 'analyst';
 export interface Conversation {
   id: string;
@@ -75,11 +75,9 @@ export interface Notice {
   read: boolean;
   createdAt: number;
 }
-export const platforms: Platform[] = ['whatsapp', 'facebook', 'instagram', 'tiktok', 'youtube'];
+export const platforms: Platform[] = ['whatsapp', 'facebook', 'instagram'];
 export const labels: Record<Platform, string> = {
   whatsapp: 'WhatsApp',
   facebook: 'Facebook',
   instagram: 'Instagram',
-  tiktok: 'TikTok',
-  youtube: 'YouTube',
 };

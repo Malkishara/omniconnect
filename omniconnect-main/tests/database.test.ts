@@ -33,7 +33,7 @@ beforeAll(async () => {
     await db.query('insert into auth.users(id,email) values($1,$2)', [id, email]);
   const r = await asUser(
     owner,
-    `select public.app_action('createWorkspace','{"name":"Barracks test"}') result`,
+    `select public.app_action('createWorkspace','{"name":"OmniConnect test"}') result`,
   );
   wid = (r.rows[0] as any).result.id;
   await asUser(owner, `select public.app_action('manageMember',$1)`, [

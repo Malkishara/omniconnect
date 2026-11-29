@@ -8,4 +8,4 @@ GitHub stores the source and publishes the static Vite app. Supabase provides au
 
 `ingest_message` serializes per conversation, deduplicates provider messages and preserves assignment/priority/status. Repeated identical events produce no insert/update. Explicit user mutations generate audit events. Replies use a unique operation ID and one active send per conversation; ambiguous provider results are locked against accidental duplicates.
 
-UI reads run every ten seconds while visible. Meta delivers signed webhooks independently of browser visibility; YouTube polling runs only in an authorized manager's foreground session. Media paths include workspace/conversation and signed read URLs expire. Supabase sessions refresh through its browser SDK; no Next.js SSR middleware is used.
+UI reads run every ten seconds while visible. Meta delivers signed webhooks independently of browser visibility. Media paths include workspace/conversation and signed read URLs expire. Supabase sessions refresh through its browser SDK; no Next.js SSR middleware is used.

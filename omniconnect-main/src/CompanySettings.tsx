@@ -10,15 +10,6 @@ export function CompanySettings() {
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   useEffect(() => {
-    if (a.demo) {
-      setDetails({
-        name: 'Studio North',
-        supportEmail: 'hello@example.test',
-        website: '',
-        description: 'Synthetic demo company',
-      });
-      return;
-    }
     if (!supabase || !a.workspaceId) return;
     let active = true;
     supabase
@@ -37,7 +28,7 @@ export function CompanySettings() {
     return () => {
       active = false;
     };
-  }, [a.workspaceId, a.demo]);
+  }, [a.workspaceId]);
   const editable = a.role === 'admin';
   return (
     <section className="company-settings">
@@ -52,12 +43,9 @@ export function CompanySettings() {
           setError('');
           setBusy(true);
           try {
-            if (a.demo) a.setToast('Company details updated in this preview only.');
-            else {
-              workspaceDetailsSchema.parse({ ...details, workspaceId: a.workspaceId });
-              await a.action('updateWorkspace', details);
-              a.setToast('Company details saved.');
-            }
+            workspaceDetailsSchema.parse({ ...details, workspaceId: a.workspaceId });
+            await a.action('updateWorkspace', details);
+            a.setToast('Company details saved.');
           } catch (e) {
             setError(e instanceof Error ? e.message : 'Save failed.');
           } finally {
@@ -112,7 +100,7 @@ export function CompanySettings() {
           </p>
         )}
         <button className="primary" disabled={busy || !editable}>
-          {busy ? 'Saving…' : a.demo ? 'Save demo details' : 'Save company details'}
+          {busy ? 'Saving…' : 'Save company details'}
         </button>
       </form>
     </section>

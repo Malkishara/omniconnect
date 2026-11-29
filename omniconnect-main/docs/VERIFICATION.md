@@ -13,7 +13,7 @@ Local verification targets the Supabase implementation, not the retired backend.
 - Browser preview at 390 × 844 and 1440 × 1000: inbox navigation, mobile detail/back controls, visible semantic labels, reply confirmation and synthetic reply insertion. Temporary viewport overrides were reset.
 - Production dependencies: `npm audit --omit=dev` reported zero vulnerabilities at verification time.
 
-Not yet verified: remote database deployment, Cloudflare Pages deployment, real user signup/recovery, Google/Meta OAuth, webhook subscriptions, provider media delivery, microphone device behavior, or TikTok integration. These require the configured cloud environment and authorized test accounts. The local tests do not certify those external behaviors.
+Not yet verified: remote database deployment, Cloudflare Pages deployment, real user signup/recovery, Meta OAuth, webhook subscriptions, provider media delivery or microphone device behavior. These require the configured cloud environment and authorized test accounts. The local tests do not certify those external behaviors.
 
 ## CI repair and review regressions
 

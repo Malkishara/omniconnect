@@ -1,14 +1,6 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { appUser, type User } from './auth';
 import { supabase, call } from './supabase';
-import {
-  demoConversations,
-  demoAccounts,
-  demoTemplates,
-  demoMembers,
-  demoNotices,
-  demoMessages,
-} from './demo';
 import type { Conversation, Account, Template, Member, Notice, Message, Role } from './types';
 export function collectionQuery(path: string, sort?: string, pageSize = 100, assigned?: string) {
   if (!supabase) throw new Error('Supabase is not configured.');
@@ -35,20 +27,14 @@ export function collectionQuery(path: string, sort?: string, pageSize = 100, ass
 }
 function useCollection<T>(
   path: string | null,
-  demoData: T[],
-  demo: boolean,
   sort?: string,
   pageSize = 100,
   assigned?: string,
 ) {
-  const [items, setItems] = useState<T[]>(demo ? demoData : []),
+  const [items, setItems] = useState<T[]>([]),
     [error, setError] = useState('');
   useEffect(() => {
     setError('');
-    if (demo) {
-      setItems(demoData);
-      return;
-    }
     setItems([]);
     if (!supabase || !path) return;
     let active = true,
@@ -79,25 +65,23 @@ function useCollection<T>(
     void refresh();
     const timer = setInterval(refresh, 10000);
     document.addEventListener('visibilitychange', refresh);
-    window.addEventListener('smm-refresh', refresh);
+    window.addEventListener('omniconnect-refresh', refresh);
     return () => {
       active = false;
       clearInterval(timer);
       document.removeEventListener('visibilitychange', refresh);
-      window.removeEventListener('smm-refresh', refresh);
+      window.removeEventListener('omniconnect-refresh', refresh);
     };
-  }, [path, demo, sort, pageSize, assigned]);
+  }, [path, sort, pageSize, assigned]);
   return { items, setItems, error };
 }
 const Context = createContext<any>(null);
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [demo, setDemo] = useState(() => sessionStorage.getItem('smm-demo') === 'true'),
-    [user, setUser] = useState<User | null>(null),
+  const [user, setUser] = useState<User | null>(null),
     [authLoading, setAuthLoading] = useState(!!supabase),
-    [workspaceId, setWorkspaceId] = useState(() => localStorage.getItem('smm-workspace') || ''),
+    [workspaceId, setWorkspaceId] = useState(() => localStorage.getItem('omniconnect-workspace') || ''),
     [pageSize, setPageSize] = useState(50),
-    [toast, setToast] = useState(''),
-    [syncError, setSyncError] = useState('');
+    [toast, setToast] = useState('');
   useEffect(() => {
     if (!supabase) return;
     let active = true;
@@ -118,37 +102,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
   const memberships = useCollection<{ id: string; name: string; role: Role }>(
     user ? `users/${user.uid}/workspaces` : null,
-    [],
-    false,
   );
   useEffect(() => {
-    if (!demo && memberships.items.length && !memberships.items.some((w) => w.id === workspaceId))
+    if (memberships.items.length && !memberships.items.some((w) => w.id === workspaceId))
       setWorkspaceId(memberships.items[0].id);
-  }, [memberships.items, workspaceId, demo]);
-  const role: Role = demo
-    ? 'admin'
-    : memberships.items.find((w) => w.id === workspaceId)?.role || 'analyst';
-  const base = demo ? null : user && workspaceId ? `workspaces/${workspaceId}` : null;
+  }, [memberships.items, workspaceId]);
+  const role: Role =
+    memberships.items.find((w) => w.id === workspaceId)?.role || 'analyst';
+  const base = user && workspaceId ? `workspaces/${workspaceId}` : null;
   const conversations = useCollection<Conversation>(
     base && base + '/conversations',
-    demoConversations,
-    demo,
     'lastActivityAt',
     pageSize,
     role === 'agent' ? user?.uid : undefined,
   );
-  const accounts = useCollection<Account>(base && base + '/accounts', demoAccounts, demo);
-  const templates = useCollection<Template>(base && base + '/savedReplies', demoTemplates, demo);
-  const members = useCollection<Member>(base && base + '/members', demoMembers, demo);
+  const accounts = useCollection<Account>(base && base + '/accounts');
+  const templates = useCollection<Template>(base && base + '/savedReplies');
+  const members = useCollection<Member>(base && base + '/members');
   const notices = useCollection<Notice>(
     base && role !== 'agent' ? base + '/notifications' : null,
-    demoNotices,
-    demo,
     'createdAt',
   );
-  const [localMessages, setLocalMessages] = useState(demoMessages);
   useEffect(() => {
-    localStorage.setItem('smm-workspace', workspaceId);
+    localStorage.setItem('omniconnect-workspace', workspaceId);
   }, [workspaceId]);
   useEffect(() => {
     if (!toast) return;
@@ -163,57 +139,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       throw e;
     }
   }
-  const accountsRef = useRef(accounts.items);
-  useEffect(() => {
-    accountsRef.current = accounts.items;
-  }, [accounts.items]);
-  const syncingRef = useRef(false);
-
-  // Foreground sync every 10 seconds; ingestion only changes new/edited records.
-  useEffect(() => {
-    if (demo || !user || !workspaceId || !['admin', 'marketing'].includes(role)) return;
-    const poll = async () => {
-      if (syncingRef.current || document.hidden) return;
-      const connected = accountsRef.current.filter((x) => x.status === 'connected');
-      if (!connected.length) return;
-      syncingRef.current = true;
-      let failure = '';
-      try {
-        for (const acc of connected) {
-          try {
-            if (acc.platform === 'youtube')
-              await call('syncYouTube', { workspaceId, accountId: acc.id, pollOnly: true });
-            // Meta and TikTok inbound events arrive through signed webhooks.
-          } catch (e) {
-            failure = e instanceof Error ? e.message : 'Channel sync failed';
-          }
-        }
-        setSyncError(failure);
-      } finally {
-        syncingRef.current = false;
-      }
-    };
-    const initialTimer = setTimeout(poll, 3000);
-    const intervalTimer = setInterval(poll, 10 * 1000);
-    return () => {
-      clearTimeout(initialTimer);
-      clearInterval(intervalTimer);
-    };
-  }, [demo, user, workspaceId, role]);
-  function enterDemo(value: boolean) {
-    sessionStorage.setItem('omni-demo', String(value));
-    setDemo(value);
-  }
   async function updateConversation(id: string, patch: Partial<Conversation>) {
-    if (demo)
-      conversations.setItems((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
-    else await action('updateConversation', { conversationId: id, ...patch });
+    await action('updateConversation', { conversationId: id, ...patch });
   }
   return (
     <Context.Provider
       value={{
-        demo,
-        enterDemo,
         user,
         authLoading,
         workspaceId,
@@ -228,15 +159,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         members: members.items,
         notices: notices.items,
         setNotices: notices.setItems,
-        localMessages,
-        setLocalMessages,
         updateConversation,
         action,
         toast,
         setToast,
         pageSize,
         setPageSize,
-        error: [conversations.error, accounts.error, memberships.error, syncError]
+        error: [conversations.error, accounts.error, memberships.error]
           .filter(Boolean)
           .join('; '),
       }}
@@ -247,8 +176,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
 }
 export function useApp() {
   return useContext(Context) as {
-    demo: boolean;
-    enterDemo: (v: boolean) => void;
     user: User | null;
     authLoading: boolean;
     workspaceId: string;
@@ -263,8 +190,6 @@ export function useApp() {
     members: Member[];
     notices: Notice[];
     setNotices: React.Dispatch<React.SetStateAction<Notice[]>>;
-    localMessages: Record<string, Message[]>;
-    setLocalMessages: React.Dispatch<React.SetStateAction<Record<string, Message[]>>>;
     updateConversation: (id: string, p: Partial<Conversation>) => Promise<void>;
     action: (name: string, data: Record<string, unknown>) => Promise<any>;
     toast: string;

@@ -6,10 +6,6 @@ export function Accounts() {
     [busy, setBusy] = useState(''),
     [error, setError] = useState('');
   async function connect(platform: Platform) {
-    if (a.demo) {
-      a.setToast('Exit the demo and sign in to connect a real channel.');
-      return;
-    }
     setBusy(platform);
     setError('');
     try {
@@ -42,13 +38,9 @@ export function Accounts() {
           <section className="card account-card" key={platform}>
             <h2>{labels[platform]}</h2>
             <p>
-              {platform === 'youtube'
-                ? 'Channel comments and replies.'
-                : platform === 'tiktok'
-                  ? 'Business Messaging requires TikTok approval and an eligible business account.'
-                  : platform === 'whatsapp'
-                    ? 'WhatsApp Business Cloud API through Meta Business Login.'
-                    : 'Messages and comments through Facebook Login for Business.'}
+              {platform === 'whatsapp'
+                ? 'WhatsApp Business Cloud API through Meta Business Login.'
+                : 'Messages and comments through Facebook Login for Business.'}
             </p>
             {a.accounts
               .filter((account) => account.platform === platform)
@@ -58,7 +50,7 @@ export function Accounts() {
                   <span className="pill">{account.status}</span>
                   {account.error && <p className="error">{account.error}</p>}
                   <button
-                    disabled={a.demo || !!busy || a.role !== 'admin'}
+                    disabled={!!busy || a.role !== 'admin'}
                     onClick={async () => {
                       if (
                         !confirm(

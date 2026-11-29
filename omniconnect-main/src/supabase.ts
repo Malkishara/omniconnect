@@ -29,7 +29,7 @@ export async function call<T = any>(name: string, data: unknown): Promise<T> {
       payload: data,
     });
     if (error) throw error;
-    window.dispatchEvent(new Event('smm-refresh'));
+    window.dispatchEvent(new Event('omniconnect-refresh'));
     return result as T;
   }
   const { data: result, error } = await supabase.functions.invoke('social', {
@@ -44,6 +44,6 @@ export async function call<T = any>(name: string, data: unknown): Promise<T> {
   }
   if (result?.error) throw new Error(result.error);
   if (!name.startsWith('sync') || result?.changed > 0)
-    window.dispatchEvent(new Event('smm-refresh'));
+    window.dispatchEvent(new Event('omniconnect-refresh'));
   return result as T;
 }

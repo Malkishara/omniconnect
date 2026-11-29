@@ -33,34 +33,7 @@ Deno.serve(async (req) => {
         .single(),
     );
     if (m?.role !== 'admin') throw new Error('Administrator access required');
-    if (pending.platform === 'youtube') {
-      const response = await fetch('https://oauth2.googleapis.com/token', {
-        method: 'POST',
-        body: new URLSearchParams({
-          client_id: env('GOOGLE_CLIENT_ID'),
-          client_secret: env('GOOGLE_CLIENT_SECRET'),
-          code,
-          code_verifier: pending.verifier,
-          grant_type: 'authorization_code',
-          redirect_uri: callbackUrl(),
-        }),
-      });
-      const token = await response.json();
-      if (!response.ok || !token.access_token || !token.refresh_token)
-        throw new Error('Google authorization failed. Reconnect and allow offline access.');
-      const channels = await provider(
-        'https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true',
-        token.access_token,
-      );
-      if (!channels.items?.length)
-        throw new Error('This Google account has no authorized YouTube channel');
-      for (const c of channels.items)
-        await saveAccount(pending.workspace_id, 'youtube', c.id, c.snippet.title, {
-          access_token: token.access_token,
-          refresh_token: token.refresh_token,
-          expires_at: Date.now() + token.expires_in * 1000,
-        });
-    } else {
+    {
       const tokenUrl = new URL(graph('oauth/access_token'));
       tokenUrl.search = new URLSearchParams({
         client_id: env('META_APP_ID'),

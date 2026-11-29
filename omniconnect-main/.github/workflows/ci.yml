@@ -1,4 +1,4 @@
-name: Verify Barracks
+name: Verify OmniConnect
 on:
   push:
     branches: [main]
@@ -18,10 +18,10 @@ jobs:
       - run: npm ci
       - run: npm run check
         env:
-          VITE_SUPABASE_URL: https://fquzkyexdayimnlqdzje.supabase.co
-          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_NTcwmk2tD4AnBy4Q2d1q9w_3Y4DAM0X
+          VITE_SUPABASE_URL: https://YOUR_PROJECT_REF.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: YOUR_SUPABASE_PUBLISHABLE_KEY
       - uses: actions/upload-artifact@v4
         with:
-          name: barracks-frontend
+          name: omniconnect-frontend
           path: dist
           if-no-files-found: error

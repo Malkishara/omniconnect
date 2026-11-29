@@ -2,13 +2,13 @@ import { expect, it } from 'vitest';
 import { workspaceDetailsSchema } from '../src/company-schema';
 const details = {
   workspaceId: 'workspace-1',
-  name: 'Demo Company',
+  name: 'Example Company',
   supportEmail: 'help@example.test',
   website: 'https://example.test',
   description: 'Test company',
 };
 it('accepts user-entered company information and optional blank contacts', () => {
-  expect(workspaceDetailsSchema.parse(details).name).toBe('Demo Company');
+  expect(workspaceDetailsSchema.parse(details).name).toBe('Example Company');
   expect(workspaceDetailsSchema.parse({ ...details, supportEmail: '', website: '' }).website).toBe(
     '',
   );

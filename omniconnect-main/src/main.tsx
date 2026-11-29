@@ -10,7 +10,7 @@ import {
   Navigate,
 } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { signIn, googleSignIn, resetPassword, signOut } from './auth';
+import { signIn, resetPassword, signOut } from './auth';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -83,8 +83,6 @@ const platformMarks: Record<Platform, string> = {
   whatsapp: '◔',
   facebook: 'f',
   instagram: '◎',
-  tiktok: '♪',
-  youtube: '▶',
 };
 function PlatformIcon({ platform, small = false }: { platform: Platform; small?: boolean }) {
   return (
@@ -133,8 +131,8 @@ function App() {
     );
   if (recovery && a.user) return <PasswordRecovery onDone={() => setRecovery(false)} />;
   if (a.authLoading) return <div className="loading">Loading your workspace…</div>;
-  if (!a.demo && !a.user) return <SignIn />;
-  if (!a.demo && !a.memberships.length) return <CreateWorkspace />;
+  if (!a.user) return <SignIn />;
+  if (!a.memberships.length) return <CreateWorkspace />;
   return <Shell />;
 }
 function PasswordRecovery({ onDone }: { onDone: () => void }) {
@@ -219,15 +217,13 @@ function SignIn() {
             <PlatformIcon key={p} platform={p} />
           ))}
         </div>
-        <small>SMM – Barracks · Built for connected teams</small>
+        <small>OmniConnect · Built for connected teams</small>
       </div>
       <main className="auth-form">
         <h2>{register ? 'Create your account' : 'Welcome back'}</h2>
         <p>Your conversations are waiting for you.</p>
         {!liveReady && (
-          <div className="notice">
-            Live workspace setup is in progress. Explore the clearly labeled demo below.
-          </div>
+          <div className="notice">Live workspace setup is in progress.</div>
         )}
         <form onSubmit={handleSubmit(submit)}>
           <label>
@@ -248,13 +244,6 @@ function SignIn() {
             {busy ? 'Please wait…' : register ? 'Create account' : 'Sign in'}
           </button>
         </form>
-        <button
-          className="wide"
-          disabled={!liveReady}
-          onClick={() => googleSignIn().catch((e) => setError(e.message))}
-        >
-          Continue with Google
-        </button>
         <div className="inline">
           <button className="text-button" onClick={() => setRegister(!register)}>
             {register ? 'Already have an account?' : 'Create an account'}
@@ -276,26 +265,30 @@ function SignIn() {
             {error}
           </p>
         )}
-        <div className="divider">OR EXPLORE FIRST</div>
-        <button className="wide demo-button" onClick={() => a.enterDemo(true)}>
-          Open demo workspace <span>Synthetic data only</span>
-        </button>
         <Footer />
       </main>
     </div>
   );
 }
 function Footer() {
-  return <footer className="app-footer">© Copyright by CreativeX Technologies (Pvt) Ltd.</footer>;
+  return (
+    <footer className="app-footer">
+      <span>© OmniConnect</span>
+      <nav aria-label="Legal">
+        <a href="/privacy.html">Privacy Policy</a>
+        <a href="/data-deletion.html">Data Deletion</a>
+      </nav>
+    </footer>
+  );
 }
 function Brand() {
   return (
-    <div className="brand" title="Social Media Management – Barracks Clothing">
+    <div className="brand" title="OmniConnect">
       <span className="brand-icon">
         <Link2 size={23} />
       </span>
       <span>
-        SMM <b>– Barracks</b>
+        Omni<b>Connect</b>
       </span>
     </div>
   );
@@ -384,14 +377,12 @@ function Shell() {
       <aside className={'sidebar ' + (mobile ? 'mobile-open' : '')}>
         <Brand />
         <button className="workspace-switch" onClick={() => navigate('/settings')}>
-          <span className="workspace-avatar">{'BC'}</span>
+          <span className="workspace-avatar">{'OC'}</span>
           <span>
             <strong>
-              {a.demo
-                ? 'Barracks Clothing'
-                : a.memberships.find((w) => w.id === a.workspaceId)?.name}
+              {a.memberships.find((w) => w.id === a.workspaceId)?.name}
             </strong>
-            <small>{a.demo ? 'Demo workspace' : 'Company workspace'}</small>
+            <small>Company workspace</small>
           </span>
           <ChevronDown size={15} />
         </button>
@@ -445,9 +436,9 @@ function Shell() {
             <button onClick={() => navigate('/accounts')}>Manage connections</button>
           </div>
           <button className="profile" onClick={() => navigate('/settings')}>
-            <Avatar name={a.demo ? 'Alex Morgan' : a.user?.displayName || 'Team Member'} />
+            <Avatar name={a.user?.displayName || 'Team Member'} />
             <span>
-              <strong>{a.demo ? 'Alex Morgan' : a.user?.displayName || 'Team member'}</strong>
+              <strong>{a.user?.displayName || 'Team member'}</strong>
               <small>{a.role === 'admin' ? 'Administrator' : a.role}</small>
             </span>
             <MoreHorizontal size={18} />
@@ -487,9 +478,7 @@ function Shell() {
           <div className="top-actions">
             <span className="health">
               <span />
-              {a.demo
-                ? 'Demo preview'
-                : `${a.accounts.filter((x) => x.status === 'connected').length} connected`}
+              {`${a.accounts.filter((x) => x.status === 'connected').length} connected`}
             </span>
             <button
               className="icon-button notification-bell"
@@ -501,15 +490,6 @@ function Shell() {
             </button>
           </div>
         </header>
-        {a.demo && (
-          <div className="demo-banner">
-            <span>
-              <strong>Demo workspace</strong> · All conversations and metrics are synthetic. Nothing
-              is sent to social platforms.
-            </span>
-            <button onClick={() => a.enterDemo(false)}>Exit demo</button>
-          </div>
-        )}
         {a.error && (
           <div className="error banner" role="alert">
             {a.error}
@@ -591,7 +571,7 @@ function Overview({ analytics = false }: { analytics?: boolean }) {
         description={
           analytics
             ? 'Application-observed activity, across your connected channels.'
-            : `Welcome back${a.demo ? ', Alex' : ''}. Here’s what’s happening in your workspace.`
+            : 'Here’s what’s happening in your workspace.'
         }
       >
         <span className="date-chip">
@@ -719,7 +699,7 @@ function Overview({ analytics = false }: { analytics?: boolean }) {
                   <span>
                     <strong>{labels[p]}</strong>
                     <small>
-                      {account ? (a.demo ? 'Demo account' : account.status) : 'Not connected'}
+                      {account ? account.status : 'Not connected'}
                     </small>
                   </span>
                   <strong>{count}</strong>
@@ -799,7 +779,7 @@ function Overview({ analytics = false }: { analytics?: boolean }) {
         </div>
       </section>
       <p className="data-footnote">
-        {a.demo ? 'Synthetic preview data' : 'Observed data'} · Metrics cover the {cs.length}{' '}
+        Observed data · Metrics cover the {cs.length}{' '}
         currently loaded conversations. Provider history may be incomplete.
       </p>
     </main>
@@ -837,7 +817,7 @@ function InboxPage({ comments = false }: { comments?: boolean }) {
             (filter === 'comments' && c.kind === 'comment') ||
             (filter === 'unread' && c.unreadCount > 0) ||
             (filter === 'unanswered' && !c.answered) ||
-            (filter === 'mine' && c.assignedTo === (a.demo ? 'demo' : a.user?.uid)) ||
+            (filter === 'mine' && c.assignedTo === a.user?.uid) ||
             (filter === 'priority' && c.priority) ||
             c.status === filter),
       )
@@ -860,9 +840,7 @@ function InboxPage({ comments = false }: { comments?: boolean }) {
             {comments
               ? 'All comments'
               : channel
-                ? channel === 'youtube'
-                  ? 'YouTube Comment Center'
-                  : labels[channel] + ' inbox'
+                ? labels[channel] + ' inbox'
                 : 'Unified Inbox'}
           </h1>
           <span className="pill">{list.length} conversations</span>
@@ -1000,8 +978,7 @@ function InboxPage({ comments = false }: { comments?: boolean }) {
                     {c.audienceCount == null
                       ? 'Audience unknown'
                       : c.audienceCount.toLocaleString() +
-                        ' ' +
-                        (c.platform === 'youtube' ? 'subscribers' : 'followers')}
+                        ' followers'}
                   </small>
                   {c.priority && <Star className="priority-star" size={13} />}{' '}
                   {!!c.unreadCount && <i className="unread-dot" />}
@@ -1015,11 +992,9 @@ function InboxPage({ comments = false }: { comments?: boolean }) {
               body="Try a different filter, or connect an account to receive conversations."
             />
           )}
-          {!a.demo && (
-            <button className="load-more" onClick={() => a.setPageSize((x) => x + 50)}>
-              Load older conversations
-            </button>
-          )}
+          <button className="load-more" onClick={() => a.setPageSize((x) => x + 50)}>
+            Load older conversations
+          </button>
         </section>
         <section className="conversation-detail">
           {current ? (
@@ -1055,93 +1030,42 @@ function ConversationDetail({
     [attachment, setAttachment] = useState<File | null>(null);
   const history = useCollection<Message>(
     a.base ? `${a.base}/conversations/${c.id}/messages` : null,
-    a.localMessages[c.id] || [],
-    a.demo,
     'sentAt',
     historyLimit,
   );
   const notes = useCollection<{ id: string; content: string; author: string; createdAt: number }>(
     a.base ? `${a.base}/conversations/${c.id}/notes` : null,
-    [],
-    a.demo,
     'createdAt',
   );
   const account = a.accounts.find((x) => x.id === c.accountId),
     canEdit = a.role !== 'analyst',
     canSend =
       canEdit &&
-      (a.demo || (!!account?.capabilities.reply && account.status === 'connected')) &&
+      (!!account?.capabilities.reply && account.status === 'connected') &&
       !c.uncertainReply;
   async function send() {
     setBusy(true);
     try {
-      if (a.demo) {
-        if (note) {
-          a.setToast('Demo internal note saved for this preview.');
-          notes.setItems((x) => [
-            ...x,
-            {
-              id: crypto.randomUUID(),
-              content: text,
-              author: 'Alex Morgan',
-              createdAt: Date.now(),
-            },
-          ]);
-        } else {
-          a.setLocalMessages((x) => ({
-            ...x,
-            [c.id]: [
-              ...(x[c.id] || []),
-              {
-                id: crypto.randomUUID(),
-                content: text,
-                author: 'Alex Morgan',
-                direction: 'outbound',
-                sentAt: Date.now(),
-                deliveryStatus: 'demo only',
-                ...(attachment
-                  ? {
-                      attachments: [
-                        {
-                          url: URL.createObjectURL(attachment),
-                          type: attachment.type,
-                          name: attachment.name,
-                        },
-                      ],
-                    }
-                  : {}),
-              },
-            ],
-          }));
-          await a.updateConversation(c.id, {
-            answered: true,
-            preview: text,
-            lastActivityAt: Date.now(),
-          });
-          a.setToast('Demo reply added locally. Nothing was sent.');
-        }
-      } else {
-        let mediaPath: string | undefined;
-        if (attachment && !note) {
-          const { data } = await a.action('prepareUpload', {
-            conversationId: c.id,
-            name: attachment.name,
-            size: attachment.size,
-            type: attachment.type,
-          });
-          const uploaded = await supabase!.storage
-            .from('message-media')
-            .uploadToSignedUrl(data.path, data.token, attachment, { contentType: attachment.type });
-          if (uploaded.error) throw uploaded.error;
-          mediaPath = data.path;
-        }
-        await a.action(note ? 'addNote' : 'sendReply', {
+      let mediaPath: string | undefined;
+      if (attachment && !note) {
+        const { data } = await a.action('prepareUpload', {
           conversationId: c.id,
-          text,
-          mediaPath,
-          ...(!note ? { operationId: crypto.randomUUID() } : {}),
+          name: attachment.name,
+          size: attachment.size,
+          type: attachment.type,
         });
+        const uploaded = await supabase!.storage
+          .from('message-media')
+          .uploadToSignedUrl(data.path, data.token, attachment, { contentType: attachment.type });
+        if (uploaded.error) throw uploaded.error;
+        mediaPath = data.path;
       }
+      await a.action(note ? 'addNote' : 'sendReply', {
+        conversationId: c.id,
+        text,
+        mediaPath,
+        ...(!note ? { operationId: crypto.randomUUID() } : {}),
+      });
       setAttachment(null);
       setText('');
       setConfirm(false);
@@ -1246,35 +1170,9 @@ function ConversationDetail({
           </div>
         )}
         <div className="history-actions">
-          {!a.demo && history.items.length >= historyLimit && (
+          {history.items.length >= historyLimit && (
             <button onClick={() => setHistoryLimit((x) => x + 200)}>
               Load older synchronized messages
-            </button>
-          )}
-          {c.platform === 'youtube' && !a.demo && canEdit && (
-            <button
-              disabled={busy}
-              onClick={async () => {
-                setBusy(true);
-                try {
-                  const result = await a.action('loadYouTubeReplies', {
-                    conversationId: c.id,
-                    restart: !!c.repliesComplete,
-                  });
-                  a.setToast(
-                    `${result.loaded} replies checked. ${result.hasMore ? 'More replies are available.' : 'All currently available replies loaded.'}`,
-                  );
-                } catch {
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            >
-              {busy
-                ? 'Loading…'
-                : c.repliesComplete
-                  ? 'Refresh replies'
-                  : 'Load replies from YouTube'}
             </button>
           )}
         </div>
@@ -1282,7 +1180,7 @@ function ConversationDetail({
           {new Date(c.createdAt).toLocaleDateString([], { month: 'long', day: 'numeric' })}
         </div>
         {history.error && <p className="error">{history.error}</p>}
-        {[...(a.demo ? a.localMessages[c.id] || [] : history.items)]
+        {[...history.items]
           .sort((x, y) => x.sentAt - y.sentAt)
           .map((m) => (
             <div key={m.id} className={'message ' + m.direction}>
@@ -1312,9 +1210,7 @@ function ConversationDetail({
       </div>
       <div className="composer-area">
         {c.originalUrl &&
-          /^https:\/\/(www\.)?(youtube\.com|facebook\.com|instagram\.com|tiktok\.com)\//.test(
-            c.originalUrl,
-          ) && (
+          /^https:\/\/(www\.)?(facebook\.com|instagram\.com)\//.test(c.originalUrl) && (
             <a
               className="original-link"
               href={c.originalUrl}
@@ -1340,7 +1236,7 @@ function ConversationDetail({
             <button className={note ? 'active' : ''} onClick={() => setNote(true)}>
               Internal note
             </button>
-            <span>{a.demo ? 'DEMO ONLY' : labels[c.platform]}</span>
+            <span>{labels[c.platform]}</span>
           </div>
           <textarea
             aria-label={note ? 'Internal note' : 'Reply text'}
@@ -1387,7 +1283,7 @@ function ConversationDetail({
               disabled={(!text.trim() && !attachment) || busy || (note ? !canEdit : !canSend)}
               onClick={() => (note ? send() : setConfirm(true))}
             >
-              {busy ? 'Sending…' : note ? 'Save note' : a.demo ? 'Demo reply' : 'Send reply'}
+              {busy ? 'Sending…' : note ? 'Save note' : 'Send reply'}
               <Send size={14} />
             </button>
           </div>
@@ -1395,14 +1291,12 @@ function ConversationDetail({
         <small className="composer-hint">
           {note
             ? 'Visible only to your workspace.'
-            : a.demo
-              ? 'Preview only. No message leaves this workspace.'
-              : 'Review your reply before sending. Platform restrictions apply.'}
+            : 'Review your reply before sending. Platform restrictions apply.'}
         </small>
       </div>
       {confirm && (
         <Modal
-          title={a.demo ? 'Add demo reply?' : 'Send this reply?'}
+          title="Send this reply?"
           onClose={() => setConfirm(false)}
         >
           <p className="reply-preview">
@@ -1415,9 +1309,7 @@ function ConversationDetail({
             )}
           </p>
           <p>
-            {a.demo
-              ? 'This adds a synthetic reply to the preview only.'
-              : `This will send to ${c.author} on ${labels[c.platform]}.`}
+            {`This will send to ${c.author} on ${labels[c.platform]}.`}
           </p>
           <button className="primary" disabled={busy} onClick={send}>
             {busy ? 'Sending…' : 'Confirm reply'}
@@ -1480,14 +1372,11 @@ function Notifications() {
               key={n.id}
               className={!n.read ? 'unread' : ''}
               onClick={async () => {
-                if (a.demo)
-                  a.setNotices((x) => x.map((y) => (y.id === n.id ? { ...y, read: true } : y)));
-                else
-                  try {
-                    await a.action('markNotification', { notificationId: n.id });
-                  } catch {
-                    return;
-                  }
+                try {
+                  await a.action('markNotification', { notificationId: n.id });
+                } catch {
+                  return;
+                }
                 if (n.conversationId) navigate('/inbox?selected=' + n.conversationId);
               }}
             >
@@ -1524,23 +1413,13 @@ function SavedReplies() {
     if (!edit) return;
     setBusy(true);
     try {
-      if (a.demo)
-        a.setTemplates((prev) =>
-          remove
-            ? prev.filter((t) => t.id !== edit.id)
-            : [
-                ...prev.filter((t) => t.id !== edit.id),
-                { ...edit, id: edit.id || crypto.randomUUID() },
-              ],
-        );
-      else
-        await a.action('saveTemplate', {
-          templateId: edit.id || undefined,
-          title: edit.title,
-          content: edit.content,
-          category: edit.category,
-          remove,
-        });
+      await a.action('saveTemplate', {
+        templateId: edit.id || undefined,
+        title: edit.title,
+        content: edit.content,
+        category: edit.category,
+        remove,
+      });
       setEdit(null);
     } catch {
     } finally {
@@ -1701,16 +1580,12 @@ function Team() {
       {open && (
         <Modal title="Manage workspace membership" onClose={() => setOpen(false)}>
           <p>
-            Ask your colleague to create an SMM – Barracks account first. This action does not send
+            Ask your colleague to create an OmniConnect account first. This action does not send
             an invitation email.
           </p>
           <form
             onSubmit={async (e) => {
               e.preventDefault();
-              if (a.demo) {
-                a.setToast('Team membership changes are unavailable in demo mode.');
-                return;
-              }
               setBusy(true);
               try {
                 await a.action('manageMember', { email, role });
@@ -1745,7 +1620,7 @@ function Team() {
             <button
               type="button"
               className="danger"
-              disabled={busy || a.demo || !email}
+              disabled={busy || !email}
               onClick={async () => {
                 setBusy(true);
                 try {
@@ -1774,7 +1649,7 @@ function SettingsPage() {
     target: string;
     uid: string;
     createdAt: number;
-  }>(a.base && a.role === 'admin' ? a.base + '/auditLogs' : null, [], a.demo, 'createdAt');
+  }>(a.base && a.role === 'admin' ? a.base + '/auditLogs' : null, 'createdAt');
   return (
     <main className="page">
       <PageHeading title="Settings" description="Make your workspace work for you." />
@@ -1793,18 +1668,13 @@ function SettingsPage() {
               Active workspace
               <select
                 value={a.workspaceId}
-                disabled={a.demo}
                 onChange={(e) => a.setWorkspaceId(e.target.value)}
               >
-                {a.demo ? (
-                  <option>Barracks Clothing · Demo</option>
-                ) : (
-                  a.memberships.map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {w.name}
-                    </option>
-                  ))
-                )}
+                {a.memberships.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                  </option>
+                ))}
               </select>
             </label>
             <p>
@@ -1816,9 +1686,9 @@ function SettingsPage() {
         ) : tab === 'Profile' ? (
           <>
             <h2>Your profile</h2>
-            <p>{a.demo ? 'Alex Morgan' : a.user?.displayName || 'Team member'}</p>
-            <p>{a.demo ? 'alex@example.test' : a.user?.email}</p>
-            <button onClick={() => (a.demo ? a.enterDemo(false) : signOut())}>
+            <p>{a.user?.displayName || 'Team member'}</p>
+            <p>{a.user?.email}</p>
+            <button onClick={() => signOut()}>
               <LogOut size={16} />
               Sign out
             </button>
@@ -1831,7 +1701,7 @@ function SettingsPage() {
               only to server functions. PostgreSQL row-level security isolates each workspace.
             </p>
             <button
-              disabled={a.demo || !a.user?.email}
+              disabled={!a.user?.email}
               onClick={() =>
                 a.user?.email &&
                 resetPassword(a.user.email)

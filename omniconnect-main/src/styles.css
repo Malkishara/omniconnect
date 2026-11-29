@@ -457,24 +457,6 @@ small {
   height: 5px;
   border-radius: 50%;
 }
-.demo-banner {
-  background: #ededee;
-  border-bottom: 1px solid #d9d9db;
-  padding: 7px 34px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  color: #66676d;
-  font-size: 11px;
-  gap: 10px;
-}
-.demo-banner button {
-  padding: 2px 8px;
-  border: 0;
-  background: transparent;
-  font-size: 11px;
-  color: #66676d;
-}
 .page {
   padding: 34px;
   max-width: 1600px;
@@ -648,15 +630,6 @@ small {
   color: #b77c96;
   background: #faeef3;
 }
-.youtube {
-  color: #c77470;
-  background: #fbeeed;
-  font-size: 15px;
-}
-.tiktok {
-  color: #676c71;
-  background: #f0f1f2;
-}
 .card-footer-button {
   border: 0;
   border-top: 1px solid var(--border);
@@ -770,9 +743,6 @@ tr:last-child td {
   height: calc(100vh - 72px);
   display: flex;
   flex-direction: column;
-}
-.demo-banner ~ .inbox-page {
-  height: calc(100vh - 106px);
 }
 .inbox-heading {
   height: 80px;
@@ -1479,18 +1449,6 @@ tr:last-child td {
   letter-spacing: 1px;
   margin: 28px 0 20px;
 }
-.demo-button {
-  flex-direction: column;
-  gap: 6px;
-  background: var(--accent-soft);
-  border-color: #d9d9db;
-  color: var(--accent);
-}
-.demo-button span {
-  font-size: 10px;
-  font-weight: 400;
-  color: #66676d;
-}
 .center-card {
   max-width: 600px;
   margin: 12vh auto;
@@ -1656,9 +1614,6 @@ tr:last-child td {
   .inbox-page {
     height: calc(100vh - 65px);
   }
-  .demo-banner ~ .inbox-page {
-    height: calc(100vh - 99px);
-  }
 }
 @media (max-width: 760px) {
   .sidebar {
@@ -1695,18 +1650,6 @@ tr:last-child td {
   }
   .top-actions {
     gap: 4px;
-  }
-  .demo-banner {
-    padding: 8px 15px;
-    font-size: 10px;
-    line-height: 1.5;
-  }
-  .demo-banner span {
-    max-width: 80%;
-  }
-  .demo-banner button {
-    font-size: 10px;
-    white-space: nowrap;
   }
   .page {
     padding: 24px 18px;
@@ -1783,8 +1726,7 @@ tr:last-child td {
   .data-footnote {
     font-size: 10px;
   }
-  .inbox-page,
-  .demo-banner ~ .inbox-page {
+  .inbox-page {
     height: calc(100dvh - 112px);
   }
   .inbox-heading {
@@ -2114,7 +2056,7 @@ tr:last-child td {
   }
 }
 
-/* Barracks: one light theme, with semantic labels as well as color. */
+/* One light theme, with semantic labels as well as color. */
 :root,
 [data-theme='light'] {
   color-scheme: light;
@@ -2385,9 +2327,6 @@ body {
   }
   .settings-tabs {
     overflow: auto;
-  }
-  .demo-banner {
-    font-size: 12px;
   }
   .dashboard-grid {
     display: block;

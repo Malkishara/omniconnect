@@ -14,14 +14,6 @@ export async function signIn(email: string, password: string, register = false) 
   if (result.error) throw result.error;
   return result.data.session;
 }
-export async function googleSignIn() {
-  if (!supabase) return;
-  const { error } = await supabase.auth.signInWithOAuth({
-    provider: 'google',
-    options: { redirectTo: location.origin + location.pathname },
-  });
-  if (error) throw error;
-}
 export async function resetPassword(email: string) {
   if (!supabase) return;
   const { error } = await supabase.auth.resetPasswordForEmail(email, {

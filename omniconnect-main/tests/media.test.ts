@@ -13,7 +13,6 @@ describe('media policy', () => {
     ).toContain('5 MB'));
   it('rejects unsupported content and comment attachments', () => {
     expect(validateMedia({ size: 100, type: 'text/html' }, 'facebook', 'message')).toBeTruthy();
-    expect(validateMedia({ size: 100, type: 'image/png' }, 'youtube', 'comment')).toContain('text');
   });
   it('permits small supported media', () =>
     expect(validateMedia({ size: 1024, type: 'audio/ogg' }, 'whatsapp', 'message')).toBe(''));

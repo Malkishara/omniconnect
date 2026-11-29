@@ -89,8 +89,8 @@ export async function saveAccount(
     name,
     status: 'connected',
     capabilities: {
-      comments: ['youtube', 'facebook', 'instagram'].includes(platform),
-      messages: platform !== 'youtube',
+      comments: ['facebook', 'instagram'].includes(platform),
+      messages: true,
       reply: true,
     },
   });
@@ -107,35 +107,6 @@ export async function ingest(
 }
 export const graph = (path: string) =>
   `https://graph.facebook.com/${env('META_GRAPH_VERSION')}/${path}`;
-export async function googleToken(c: any) {
-  if (c.secret.access_token && c.secret.expires_at > Date.now() + 60000)
-    return c.secret.access_token;
-  const result = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    body: new URLSearchParams({
-      client_id: env('GOOGLE_CLIENT_ID'),
-      client_secret: env('GOOGLE_CLIENT_SECRET'),
-      grant_type: 'refresh_token',
-      refresh_token: c.secret.refresh_token,
-    }),
-  });
-  const token = await result.json();
-  if (!result.ok || !token.access_token)
-    throw new Error('YouTube authorization expired. Reconnect the channel.');
-  const secret = {
-    ...c.secret,
-    access_token: token.access_token,
-    expires_at: Date.now() + token.expires_in * 1000,
-  };
-  checked(
-    await db
-      .from('provider_credentials')
-      .update({ secret })
-      .eq('workspace_id', c.workspace_id)
-      .eq('account_id', c.account_id),
-  );
-  return token.access_token;
-}
 export async function digest(value: string) {
   return Array.from(
     new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))),
